@@ -210,14 +210,6 @@ jobs:
       ODBC_NUPKG_SHA256: 2e6aa8912cbd0f54830c589ecec38aca14f8eef1f001b46a557ebc025a7fbb09
       IRONPYTHON_ZIP_URL: https://github.com/IronLanguages/ironpython3/releases/download/v3.4.2/IronPython.3.4.2.zip
       IRONPYTHON_ZIP_SHA256: b12b9d336819f08132338747c53ad4741010044fa56262399a279544be50d285
-      # MariaDB publishes Connector/ODBC 3.2.9 and later as source only; checksum from its download API
-      MAODBC_VERSION: 3.2.11
-      MAODBC_SRC_URL: https://downloads.mariadb.org/rest-api/connector-odbc/3.2.11/mariadb-connector-odbc-3.2.11-src.tar.gz
-      MAODBC_SRC_SHA256: 73a0510996fe8709b553c13baf3f70a658ffa9135ca076c275b67d0f1a19f213
-      # The source omits its git submodule libmariadb (Connector/C); Ubuntu's is too old for it.
-      # This is the commit that the 3.2.11 tag pins.
-      CONC_COMMIT: 660ebb9518d6aad20d2aa09386909880a3d6ae06
-      CONC_SRC_SHA256: 889fde2a7e9bff3814871e37c260b35a9aa15878d554299b4525bff76187309a
     services:
       mssql:
         image: mcr.microsoft.com/mssql/server:2022-latest
@@ -335,35 +327,6 @@ jobs:
           echo "Using MySQL driver: $mysql; PostgreSQL driver: $pg; SQL Server ODBC driver: $mssql"
           dpkg-query -W odbc-mariadb unixodbc msodbcsql18 odbc-postgresql || true
 
-      # TEMPORARY (pythonnet branch): a newer MariaDB driver than Ubuntu's, to see whether it
-      # keeps DECIMAL digits that Ubuntu's loses (testDataTypeMoney). Built with the
-      # Connector/C its release pins, and registered as a second driver beside Ubuntu's.
-      - name: Build MariaDB Connector/ODBC ${{ env.MAODBC_VERSION }} from source
-        id: maodbc
-        continue-on-error: true
-        run: |
-          sudo apt-get install -y -q cmake gcc g++ make libssl-dev unixodbc-dev zlib1g-dev libkrb5-dev
-          cd "$RUNNER_TEMP"
-          curl -sSfL -o maodbc.tar.gz "$MAODBC_SRC_URL"
-          echo "$MAODBC_SRC_SHA256  maodbc.tar.gz" | sha256sum -c -
-          curl -sSfL -o conc.tar.gz "https://codeload.github.com/MariaDB/mariadb-connector-c/tar.gz/$CONC_COMMIT"
-          echo "$CONC_SRC_SHA256  conc.tar.gz" | sha256sum -c -
-          src="mariadb-connector-odbc-$MAODBC_VERSION-src"
-          tar xzf maodbc.tar.gz
-          rm -rf "$src/libmariadb" && mkdir "$src/libmariadb"
-          tar xzf conc.tar.gz -C "$src/libmariadb" --strip-components=1
-          cmake -S "$src" -B maodbc-build \
-            -DCMAKE_BUILD_TYPE=RelWithDebInfo -DWITH_SSL=OPENSSL -DWITH_UNIT_TESTS=OFF \
-            -DCONC_WITH_UNIT_TESTS=OFF
-          cmake --build maodbc-build -j "$(nproc)"
-          lib=$(find "$RUNNER_TEMP/maodbc-build" -name libmaodbc.so | head -1)
-          test -n "$lib"
-          name="MariaDB $MAODBC_VERSION Unicode"
-          printf '[%s]\nDescription=MariaDB Connector/ODBC %s, built in CI\nDriver=%s\n' "$name" "$MAODBC_VERSION" "$lib" > maodbc.ini
-          sudo odbcinst -i -d -f maodbc.ini
-          odbcinst -q -d
-          echo "MAODBC_DRIVER=$name" >> "$GITHUB_ENV"
-
       # ---------- Test databases and logins ----------
       # MariaDB and PostgreSQL create theirs from the container settings above.
       - name: Create SQL Server database and login
@@ -386,17 +349,6 @@ jobs:
         if: ${{ !cancelled() && steps.servers_ready.outcome == 'success' }}
         working-directory: adodbapi/test
         run: $PY test_adodbapi_dbapi20.py --odbc
-
-      # TEMPORARY (pythonnet branch): where MariaDB loses DECIMAL digits, per driver
-      - name: "Diagnostic: DECIMAL(20,4) through each MariaDB driver"
-        if: ${{ !cancelled() && steps.servers_ready.outcome == 'success' }}
-        continue-on-error: true
-        run: $PY adodbapi/.github/workflows/mariadb-decimal-diagnostic.py "$ADODBAPI_MYSQL_DRIVER" ${MAODBC_DRIVER:+"$MAODBC_DRIVER"}
-
-      - name: adodbapi unit tests, MariaDB through Connector/ODBC ${{ env.MAODBC_VERSION }}
-        if: ${{ !cancelled() && steps.servers_ready.outcome == 'success' && steps.maodbc.outcome == 'success' }}
-        working-directory: adodbapi/test
-        run: ADODBAPI_MYSQL_DRIVER="$MAODBC_DRIVER" $PY adodbapitest.py --nojet --mysql --odbc --strict
 
   build:
     name: Build sdist

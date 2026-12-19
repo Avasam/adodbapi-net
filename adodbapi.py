@@ -423,11 +423,14 @@ def _to_dotnet(value, adotype):
     return value, adotype, None, None
 
 
-def _make_parameter(provider, name, value, jet=False):
+def _make_parameter(provider, name, value, jet=False, decimal_as_text=False):
     """Create an input parameter for the Python value.
 
     jet: the database is Jet/ACE (Access), which rejects fractional seconds in a
     DBTimeStamp parameter but keeps milliseconds in a Date parameter.
+    decimal_as_text: send exact numbers (Decimal, and ints sent as NUMERIC) as text.
+    MariaDB Connector/ODBC (3.1 and 3.2) converts a NUMERIC parameter to a double, so
+    digits past the 15th or so are lost; the server converts text exactly.
     """
     adotype = api.pyTypeToADOType(value)
     net_value, adotype, precision, scale = _to_dotnet(value, adotype)
@@ -445,6 +448,9 @@ def _make_parameter(provider, name, value, jet=False):
         # some ODBC drivers (Access) do not implement SQL_BIGINT parameters: send it as NUMERIC
         net_value = SystemDecimal(net_value)
         adotype, precision, scale = adc.adNumeric, len(str(abs(int(value)))), 0
+    if decimal_as_text and adotype in (adc.adDecimal, adc.adNumeric):
+        exact = value if isinstance(value, decimal.Decimal) else decimal.Decimal(int(value))
+        net_value, adotype, precision, scale = format(exact, "f"), adc.adVarWChar, None, None
     _set_parameter_type(provider, p, adotype)
     if precision is not None:
         p.Precision = min(precision, 255)
@@ -553,6 +559,7 @@ class Connection(object):
         self.cursors = weakref.WeakValueDictionary()
         self.dbms_name = ""
         self._jet = False  # the database is Jet/ACE (Access)
+        self._decimal_as_text = False  # send exact numbers as text (see _make_parameter)
         self.dbms_version = ""
         self.errorhandler = None  # use the standard error handler for this instance
         self.transaction_level = 0  # 0 == Not in a transaction, at the top level
@@ -651,6 +658,9 @@ class Connection(object):
                 pass
         dbms = (self.dbms_name + " " + provider_string).lower()
         self._jet = any(name in dbms for name in ("jet", "ace.oledb", "access"))
+        self._decimal_as_text = self.data_provider is _ODBC and any(
+            name in dbms for name in ("mariadb", "mysql")
+        )
 
         self._autocommit = bool(kwargs.get("autocommit", False))
         try:  # find out whether the data source supports transactions
@@ -1209,7 +1219,13 @@ class Cursor(object):
             self.cmd.Parameters.Add(rv)
             for i, value in enumerate(parameters):
                 self.cmd.Parameters.Add(
-                    _make_parameter(provider, "p%i" % i, value, self.connection._jet)
+                    _make_parameter(
+                        provider,
+                        "p%i" % i,
+                        value,
+                        self.connection._jet,
+                        self.connection._decimal_as_text,
+                    )
                 )
         if provider is _ODBC:  # ODBC calls a procedure with its escape syntax, one ? per parameter
             has_return = any(
@@ -1250,7 +1266,9 @@ class Cursor(object):
             items = [("p%i" % i, value) for i, value in enumerate(parameters)]
         for name, value in items:
             try:
-                p = _make_parameter(provider, name, value, self.connection._jet)
+                p = _make_parameter(
+                    provider, name, value, self.connection._jet, self.connection._decimal_as_text
+                )
                 self.cmd.Parameters.Add(p)
             except Exception as e:
                 _message = "Error Building Parameter %s <- %s\n" % (name, repr(value))
