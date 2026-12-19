@@ -36,6 +36,8 @@ so rowcount is exact, several cursors can be open on one connection, and nextset
 __version__ = "3.0"
 version = "adodbapi v" + __version__
 
+import atexit
+import collections
 import copy
 import datetime
 import warnings
@@ -528,6 +530,31 @@ class _DeadConnection(Exception):
     """An ADO.NET connection that is no longer usable (for internal use in connect)."""
 
 
+# Driver objects (commands, connections) whose Python owner was dropped without close().
+# Left to the garbage collector, .NET frees their driver handles on its finalizer
+# thread, possibly while the program is using the same connection on its own thread;
+# MySQL Connector/ODBC does not survive that (access violations).  So __del__ only
+# queues them here (no driver call), and they are released on a user thread: at the
+# next connect(), cursor command or close(), and at exit.
+_orphans = collections.deque()
+
+
+def _dispose_all(queue):
+    """Dispose the driver objects in a deque, on the calling thread."""
+    while True:
+        try:
+            obj = queue.popleft()
+        except IndexError:
+            return
+        try:
+            obj.Dispose()
+        except Exception:
+            pass
+
+
+atexit.register(_dispose_all, _orphans)
+
+
 # # # # # ----- the Class that defines a connection ----- # # # # #
 class Connection(object):
     # include connection attributes as class attributes required by api definition.
@@ -557,6 +584,7 @@ class Connection(object):
         self.supportsTransactions = False
         self.connection_string = ""
         self.cursors = weakref.WeakValueDictionary()
+        self._orphan_cmds = collections.deque()  # commands of cursors dropped unclosed
         self.dbms_name = ""
         self._jet = False  # the database is Jet/ACE (Access)
         self._decimal_as_text = False  # send exact numbers as text (see _make_parameter)
@@ -580,6 +608,7 @@ class Connection(object):
             )
         self.timeout = kwargs.get("timeout", 30)
         self.kwargs = kwargs
+        _dispose_all(_orphans)
         self.data_provider, provider_string = choose_data_provider(self.connection_string)
         if verbose:
             print(
@@ -722,6 +751,8 @@ class Connection(object):
         ]:  # copy the list, then close each one
             crsr.close(dont_tell_me=True)  # close without back-link clearing
         self.messages = []
+        _dispose_all(self._orphan_cmds)
+        _dispose_all(_orphans)
         try:
             self._closeAdoConnection()  # v2.1 Rose
         except Exception as e:
@@ -862,11 +893,19 @@ class Connection(object):
         return api.DatabaseError
 
     def __del__(self):
-        # This runs on the .NET finalizer thread, at the same time as the program's own
-        # threads: calling into the driver from here (rollback, Close) can corrupt a
-        # driver that is busy on another connection, so only drop the reference.
-        # ADO.NET releases the connection itself.  Call close() to release it promptly.
-        self.connector = None
+        # IronPython runs this on the .NET finalizer thread, at the same time as the
+        # program's own threads, and CPython may run it from any thread's garbage
+        # collection: calling into the driver from here (rollback, Close) can corrupt a
+        # driver that is busy on another connection.  So queue the connection and its
+        # dropped commands, to be released by the next connect() or close() on a user
+        # thread (closing an ADO.NET connection rolls back an open transaction).
+        orphans = getattr(self, "_orphan_cmds", None)
+        if orphans:
+            _orphans.extend(orphans)
+            orphans.clear()
+        connector, self.connector = getattr(self, "connector", None), None
+        if connector is not None:
+            _orphans.append(connector)
 
     def __enter__(self):  # Connections are context managers
         return self
@@ -1050,9 +1089,16 @@ class Cursor(object):
             print("adodbapi Closed cursor at %X" % id(self))
 
     def __del__(self):
-        # On the .NET finalizer thread: drop the command without calling the driver
-        # (see Connection.__del__), then do the Python-side cleanup.
-        self.cmd = None
+        # Possibly on the .NET finalizer thread: queue the command for release on a user
+        # thread, without calling the driver (see Connection.__del__), then do the
+        # Python-side cleanup.
+        cmd, self.cmd = getattr(self, "cmd", None), None
+        if cmd is not None:
+            conn = getattr(self, "connection", None)
+            if conn is not None and conn.connector is not None:
+                conn._orphan_cmds.append(cmd)  # released by this connection's next command
+            else:
+                _orphans.append(cmd)
         try:
             self.close()
         except:
@@ -1078,6 +1124,8 @@ class Cursor(object):
         if self.connection is None:
             self._raiseCursorError(api.InterfaceError, None)
             return
+        _dispose_all(self.connection._orphan_cmds)
+        _dispose_all(_orphans)
         try:
             provider = self.connection.data_provider
             self.cmd = provider.Command(self.commandText, self.connection.connector)

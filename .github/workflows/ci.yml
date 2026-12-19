@@ -195,8 +195,21 @@ jobs:
           & "$env:PGBIN\psql" -v ON_ERROR_STOP=1 -h localhost -c "CREATE USER $env:ADODBAPI_PG_USER WITH PASSWORD '$env:ADODBAPI_PG_PASSWORD';"
           & "$env:PGBIN\psql" -v ON_ERROR_STOP=1 -h localhost -c "CREATE DATABASE $env:ADODBAPI_PG_DATABASE OWNER $env:ADODBAPI_PG_USER;"
 
+      # TEMPORARY diagnostic: cursors dropped without close() against 64-bit MySQL
+      # Connector/ODBC, with the old __del__ (expected to crash) and the current one.
+      - name: "Diagnostic: dropped cursors, old __del__ (a crash is expected)"
+        if: ${{ matrix.bits == 64 }}
+        continue-on-error: true
+        run: ${{ matrix.py }} adodbapi/.github/workflows/odbc-finalizer-stress.py "$env:GITHUB_WORKSPACE" unfixed 500
+
+      - name: "Diagnostic: dropped cursors, current code"
+        if: ${{ !cancelled() && matrix.bits == 64 }}
+        continue-on-error: true
+        run: ${{ matrix.py }} adodbapi/.github/workflows/odbc-finalizer-stress.py "$env:GITHUB_WORKSPACE" fixed 500
+
       # ---------- Tests ----------
       - name: adodbapi unit tests, all engines
+        if: ${{ !cancelled() }}
         working-directory: adodbapi/test
         run: ${{ matrix.py }} adodbapitest.py --all --strict
 
