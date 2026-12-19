@@ -210,6 +210,10 @@ jobs:
       ODBC_NUPKG_SHA256: 2e6aa8912cbd0f54830c589ecec38aca14f8eef1f001b46a557ebc025a7fbb09
       IRONPYTHON_ZIP_URL: https://github.com/IronLanguages/ironpython3/releases/download/v3.4.2/IronPython.3.4.2.zip
       IRONPYTHON_ZIP_SHA256: b12b9d336819f08132338747c53ad4741010044fa56262399a279544be50d285
+      # MariaDB publishes Connector/ODBC 3.2.9 and later as source only; checksum from its download API
+      MAODBC_VERSION: 3.2.11
+      MAODBC_SRC_URL: https://downloads.mariadb.org/rest-api/connector-odbc/3.2.11/mariadb-connector-odbc-3.2.11-src.tar.gz
+      MAODBC_SRC_SHA256: 73a0510996fe8709b553c13baf3f70a658ffa9135ca076c275b67d0f1a19f213
     services:
       mssql:
         image: mcr.microsoft.com/mssql/server:2022-latest
@@ -325,6 +329,31 @@ jobs:
           echo "ADODBAPI_PG_DRIVER=$pg" >> "$GITHUB_ENV"
           echo "ADODBAPI_MSSQL_ODBC_DRIVER=$mssql" >> "$GITHUB_ENV"
           echo "Using MySQL driver: $mysql; PostgreSQL driver: $pg; SQL Server ODBC driver: $mssql"
+          dpkg-query -W odbc-mariadb unixodbc msodbcsql18 odbc-postgresql || true
+
+      # TEMPORARY (pythonnet branch): a newer MariaDB driver than Ubuntu's, to see whether it
+      # keeps DECIMAL digits that Ubuntu's loses (testDataTypeMoney). Built against Ubuntu's
+      # MariaDB Connector/C, and registered as a second driver beside Ubuntu's.
+      - name: Build MariaDB Connector/ODBC ${{ env.MAODBC_VERSION }} from source
+        id: maodbc
+        continue-on-error: true
+        run: |
+          sudo apt-get install -y -q cmake gcc make libssl-dev unixodbc-dev libmariadb-dev
+          cd "$RUNNER_TEMP"
+          curl -sSfL -o maodbc.tar.gz "$MAODBC_SRC_URL"
+          echo "$MAODBC_SRC_SHA256  maodbc.tar.gz" | sha256sum -c -
+          tar xzf maodbc.tar.gz
+          cmake -S "mariadb-connector-odbc-$MAODBC_VERSION-src" -B maodbc-build \
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo -DWITH_SSL=OPENSSL -DWITH_UNIT_TESTS=OFF \
+            -DUSE_SYSTEM_INSTALLED_LIB=ON -DMARIADB_LINK_DYNAMIC=ON
+          cmake --build maodbc-build -j "$(nproc)"
+          lib=$(find "$RUNNER_TEMP/maodbc-build" -name libmaodbc.so | head -1)
+          test -n "$lib"
+          name="MariaDB $MAODBC_VERSION Unicode"
+          printf '[%s]\nDescription=MariaDB Connector/ODBC %s, built in CI\nDriver=%s\n' "$name" "$MAODBC_VERSION" "$lib" > maodbc.ini
+          sudo odbcinst -i -d -f maodbc.ini
+          odbcinst -q -d
+          echo "MAODBC_DRIVER=$name" >> "$GITHUB_ENV"
 
       # ---------- Test databases and logins ----------
       # MariaDB and PostgreSQL create theirs from the container settings above.
@@ -348,6 +377,17 @@ jobs:
         if: ${{ !cancelled() && steps.servers_ready.outcome == 'success' }}
         working-directory: adodbapi/test
         run: $PY test_adodbapi_dbapi20.py --odbc
+
+      # TEMPORARY (pythonnet branch): where MariaDB loses DECIMAL digits, per driver
+      - name: "Diagnostic: DECIMAL(20,4) through each MariaDB driver"
+        if: ${{ !cancelled() && steps.servers_ready.outcome == 'success' }}
+        continue-on-error: true
+        run: $PY adodbapi/.github/workflows/mariadb-decimal-diagnostic.py "$ADODBAPI_MYSQL_DRIVER" ${MAODBC_DRIVER:+"$MAODBC_DRIVER"}
+
+      - name: adodbapi unit tests, MariaDB through Connector/ODBC ${{ env.MAODBC_VERSION }}
+        if: ${{ !cancelled() && steps.servers_ready.outcome == 'success' && steps.maodbc.outcome == 'success' }}
+        working-directory: adodbapi/test
+        run: ADODBAPI_MYSQL_DRIVER="$MAODBC_DRIVER" $PY adodbapitest.py --nojet --mysql --odbc --strict
 
   build:
     name: Build sdist
