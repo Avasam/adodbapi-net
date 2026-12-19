@@ -58,6 +58,10 @@ if verbose:
 import clr
 
 clr.AddReference("System.Data")
+try:  # .NET (Core): System.Data only forwards to System.Data.Common, which pythonnet needs by name
+    clr.AddReference("System.Data.Common")
+except Exception:
+    pass  # .NET Framework: the types are in System.Data itself
 from System import Array, Byte, DateTime, DBNull, Enum, Int32, Int64, Object
 from System import Decimal as SystemDecimal
 from System.Data import CommandType, ConnectionState, IsolationLevel, ParameterDirection

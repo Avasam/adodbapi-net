@@ -184,17 +184,22 @@ jobs:
         working-directory: adodbapi/test
         run: ${{ matrix.ipy }} test_adodbapi_dbapi20.py
 
-  # EXPERIMENT (pythonnet branch): CPython on Linux, reaching ADO.NET through pythonnet on
-  # .NET 8 (CoreCLR). Linux has no OLE DB and no Access, so this tests SQL Server, MariaDB
-  # and PostgreSQL through unixODBC and each engine's Linux ODBC driver.
+  # EXPERIMENT (pythonnet branch): adodbapi on Linux and .NET 8, from CPython through
+  # pythonnet (CoreCLR) and from IronPython's net6.0 build. Linux has no OLE DB and no Access,
+  # so this tests SQL Server, MariaDB and PostgreSQL through unixODBC and each engine's
+  # Linux ODBC driver.
   linux:
-    name: Linux, CPython ${{ matrix.python }} + pythonnet, ODBC
+    name: Linux, ${{ matrix.interpreter }}, ODBC
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        python: ["3.14"]
+        include:
+          - interpreter: CPython 3.14 + pythonnet
+            cpython: "3.14"
+          - interpreter: IronPython 3.4.2
+            ironpython: true
     env:
       ADODBAPI_MYSQL_USER: adotest
       ADODBAPI_MYSQL_PASSWORD: "12345678"
@@ -203,6 +208,8 @@ jobs:
       PYTHONNET_VERSION: "3.2.1"
       ODBC_NUPKG_URL: https://www.nuget.org/api/v2/package/System.Data.Odbc/8.0.1
       ODBC_NUPKG_SHA256: 2e6aa8912cbd0f54830c589ecec38aca14f8eef1f001b46a557ebc025a7fbb09
+      IRONPYTHON_ZIP_URL: https://github.com/IronLanguages/ironpython3/releases/download/v3.4.2/IronPython.3.4.2.zip
+      IRONPYTHON_ZIP_SHA256: b12b9d336819f08132338747c53ad4741010044fa56262399a279544be50d285
     services:
       mssql:
         image: mcr.microsoft.com/mssql/server:2022-latest
@@ -241,16 +248,18 @@ jobs:
         with:
           path: adodbapi
 
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: ${{ matrix.python }}
-
-      # ---------- .NET and pythonnet ----------
+      # ---------- The interpreter: $PY runs the tests ----------
       - name: Show the .NET runtimes on the runner
         run: dotnet --list-runtimes
 
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        if: matrix.cpython
+        with:
+          python-version: ${{ matrix.cpython }}
+
       # pythonnet reads PYTHONNET_CORECLR_RUNTIME_CONFIG; roll forward to whatever .NET is newest.
       - name: Install pythonnet and point it at .NET (CoreCLR)
+        if: matrix.cpython
         run: |
           python -m pip install --disable-pip-version-check "pythonnet==$PYTHONNET_VERSION"
           cfg="$RUNNER_TEMP/pythonnet.runtimeconfig.json"
@@ -259,6 +268,26 @@ jobs:
             "framework": {"name": "Microsoft.NETCore.App", "version": "8.0.0"}}}
           EOF
           echo "PYTHONNET_CORECLR_RUNTIME_CONFIG=$cfg" >> "$GITHUB_ENV"
+          echo "PY=python" >> "$GITHUB_ENV"
+
+      # The release zip's net6.0 build (the .deb runs on Mono instead). It targets .NET 6,
+      # which the runner lacks, so let it roll forward to the newest major version.
+      - name: Install IronPython 3.4.2 (net6.0 build, on .NET 8)
+        if: matrix.ironpython
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -sSfL -o ironpython.zip "$IRONPYTHON_ZIP_URL"
+          echo "$IRONPYTHON_ZIP_SHA256  ironpython.zip" | sha256sum -c -
+          unzip -q ironpython.zip -d ironpython
+          mkdir -p bin
+          printf '#!/bin/sh\nexec dotnet "%s/ironpython/net6.0/ipy.dll" "$@"\n' "$RUNNER_TEMP" > bin/ipy
+          chmod +x bin/ipy
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+          echo "DOTNET_ROLL_FORWARD=Major" >> "$GITHUB_ENV"
+          echo "PY=ipy" >> "$GITHUB_ENV"
+
+      - name: Show the interpreter
+        run: $PY -c "import sys; print(sys.version); print(sys.implementation.name)"
 
       # .NET (Core) has no System.Data.Odbc built in: take the Linux build from its NuGet package.
       - name: Get System.Data.Odbc.dll
@@ -309,16 +338,16 @@ jobs:
       # ---------- Tests ----------
       - name: Show Python, .NET and adodbapi
         working-directory: adodbapi/..
-        run: python -c "import sys, adodbapi, System; print(sys.version); print(System.Environment.Version); print(adodbapi.version)"
+        run: $PY -c "import sys, adodbapi, System; print(sys.version); print(System.Environment.Version); print(adodbapi.version)"
 
       - name: adodbapi unit tests, SQL Server, MariaDB and PostgreSQL through ODBC
         working-directory: adodbapi/test
-        run: python adodbapitest.py --nojet --mssql --mysql --pg --odbc --strict
+        run: $PY adodbapitest.py --nojet --mssql --mysql --pg --odbc --strict
 
       - name: DB-API 2.0 compliance tests (SQL Server through ODBC)
         if: ${{ !cancelled() && steps.servers_ready.outcome == 'success' }}
         working-directory: adodbapi/test
-        run: python test_adodbapi_dbapi20.py --odbc
+        run: $PY test_adodbapi_dbapi20.py --odbc
 
   build:
     name: Build sdist
