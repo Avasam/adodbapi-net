@@ -184,6 +184,142 @@ jobs:
         working-directory: adodbapi/test
         run: ${{ matrix.ipy }} test_adodbapi_dbapi20.py
 
+  # EXPERIMENT (pythonnet branch): CPython on Linux, reaching ADO.NET through pythonnet on
+  # .NET 8 (CoreCLR). Linux has no OLE DB and no Access, so this tests SQL Server, MariaDB
+  # and PostgreSQL through unixODBC and each engine's Linux ODBC driver.
+  linux:
+    name: Linux, CPython ${{ matrix.python }} + pythonnet, ODBC
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.14"]
+    env:
+      ADODBAPI_MYSQL_USER: adotest
+      ADODBAPI_MYSQL_PASSWORD: "12345678"
+      MSSQL_SA_PASSWORD: Sa-Passw0rd-ci # throwaway, for the container below
+      PYTHONNET_RUNTIME: coreclr
+      PYTHONNET_VERSION: "3.2.1"
+      ODBC_NUPKG_URL: https://www.nuget.org/api/v2/package/System.Data.Odbc/8.0.1
+      ODBC_NUPKG_SHA256: 2e6aa8912cbd0f54830c589ecec38aca14f8eef1f001b46a557ebc025a7fbb09
+    services:
+      mssql:
+        image: mcr.microsoft.com/mssql/server:2022-latest
+        env:
+          ACCEPT_EULA: "Y" # accepts the SQL Server (Developer) EULA for this CI container
+          MSSQL_SA_PASSWORD: Sa-Passw0rd-ci
+        ports: ["1433:1433"]
+        options: >-
+          --health-cmd "/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P Sa-Passw0rd-ci -C -b -Q 'SELECT 1'"
+          --health-interval 10s --health-timeout 10s --health-retries 20
+      mariadb:
+        image: mariadb:11.4
+        env:
+          MARIADB_ROOT_PASSWORD: root-ci
+          MARIADB_DATABASE: adodbapitest
+          MARIADB_USER: adotest
+          MARIADB_PASSWORD: "12345678"
+        ports: ["3306:3306"]
+        options: >-
+          --health-cmd "healthcheck.sh --connect --innodb_initialized"
+          --health-interval 10s --health-timeout 5s --health-retries 10
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: adotestuser
+          POSTGRES_PASSWORD: "12345678"
+          POSTGRES_DB: adotest
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s --health-timeout 5s --health-retries 10
+
+    steps:
+      # The tests find the package in the folder above the repository, so it must be named adodbapi.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: adodbapi
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python }}
+
+      # ---------- .NET and pythonnet ----------
+      - name: Show the .NET runtimes on the runner
+        run: dotnet --list-runtimes
+
+      # pythonnet reads PYTHONNET_CORECLR_RUNTIME_CONFIG; roll forward to whatever .NET is newest.
+      - name: Install pythonnet and point it at .NET (CoreCLR)
+        run: |
+          python -m pip install --disable-pip-version-check "pythonnet==$PYTHONNET_VERSION"
+          cfg="$RUNNER_TEMP/pythonnet.runtimeconfig.json"
+          cat > "$cfg" <<'EOF'
+          {"runtimeOptions": {"tfm": "net8.0", "rollForward": "LatestMajor",
+            "framework": {"name": "Microsoft.NETCore.App", "version": "8.0.0"}}}
+          EOF
+          echo "PYTHONNET_CORECLR_RUNTIME_CONFIG=$cfg" >> "$GITHUB_ENV"
+
+      # .NET (Core) has no System.Data.Odbc built in: take the Linux build from its NuGet package.
+      - name: Get System.Data.Odbc.dll
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -sSfL -o odbc.nupkg "$ODBC_NUPKG_URL"
+          echo "$ODBC_NUPKG_SHA256  odbc.nupkg" | sha256sum -c -
+          unzip -q odbc.nupkg -d odbc
+          dll="$RUNNER_TEMP/odbc/runtimes/linux/lib/net8.0/System.Data.Odbc.dll"
+          test -f "$dll"
+          echo "ADODBAPI_ODBC_ASSEMBLY=$dll" >> "$GITHUB_ENV"
+
+      # ---------- ODBC drivers ----------
+      - name: Install unixODBC and the ODBC drivers
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q unixodbc odbc-postgresql odbc-mariadb
+          if ! odbcinst -q -d | grep -q "for SQL Server"; then
+            curl -sSfL -o "$RUNNER_TEMP/ms.deb" https://packages.microsoft.com/config/ubuntu/24.04/packages-microsoft-prod.deb
+            sudo dpkg -i "$RUNNER_TEMP/ms.deb"
+            sudo apt-get update -q
+            sudo ACCEPT_EULA=Y apt-get install -y -q msodbcsql18
+          fi
+
+      - name: Find installed ODBC driver names
+        run: |
+          odbcinst -q -d
+          mysql=$(odbcinst -q -d | tr -d '[]' | grep -E -m1 '^(MariaDB|MySQL).*Unicode' || odbcinst -q -d | tr -d '[]' | grep -E -m1 '^(MariaDB|MySQL)')
+          pg=$(odbcinst -q -d | tr -d '[]' | grep -E -m1 '^PostgreSQL Unicode')
+          mssql=$(odbcinst -q -d | tr -d '[]' | grep -E '^ODBC Driver [0-9]+ for SQL Server' | sort -r | head -1)
+          test -n "$mysql" || { echo "::error::MariaDB/MySQL ODBC driver not found"; exit 1; }
+          test -n "$pg" || { echo "::error::PostgreSQL ODBC driver not found"; exit 1; }
+          test -n "$mssql" || { echo "::error::SQL Server ODBC driver not found"; exit 1; }
+          echo "ADODBAPI_MYSQL_DRIVER=$mysql" >> "$GITHUB_ENV"
+          echo "ADODBAPI_PG_DRIVER=$pg" >> "$GITHUB_ENV"
+          echo "ADODBAPI_MSSQL_ODBC_DRIVER=$mssql" >> "$GITHUB_ENV"
+          echo "Using MySQL driver: $mysql; PostgreSQL driver: $pg; SQL Server ODBC driver: $mssql"
+
+      # ---------- Test databases and logins ----------
+      # MariaDB and PostgreSQL create theirs from the container settings above.
+      - name: Create SQL Server database and login
+        id: servers_ready
+        run: |
+          sqlcmd() { docker exec ${{ job.services.mssql.id }} /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P "$MSSQL_SA_PASSWORD" -C -b "$@"; }
+          sqlcmd -Q "CREATE DATABASE $ADODBAPI_MSSQL_DATABASE; CREATE LOGIN $ADODBAPI_MSSQL_USER WITH PASSWORD = '$ADODBAPI_MSSQL_PASSWORD', CHECK_POLICY = OFF;"
+          sqlcmd -d "$ADODBAPI_MSSQL_DATABASE" -Q "CREATE USER $ADODBAPI_MSSQL_USER FOR LOGIN $ADODBAPI_MSSQL_USER; ALTER ROLE db_owner ADD MEMBER $ADODBAPI_MSSQL_USER;"
+
+      # ---------- Tests ----------
+      - name: Show Python, .NET and adodbapi
+        working-directory: adodbapi/..
+        run: python -c "import sys, adodbapi, System; print(sys.version); print(System.Environment.Version); print(adodbapi.version)"
+
+      - name: adodbapi unit tests, SQL Server, MariaDB and PostgreSQL through ODBC
+        working-directory: adodbapi/test
+        run: python adodbapitest.py --nojet --mssql --mysql --pg --odbc --strict
+
+      - name: DB-API 2.0 compliance tests (SQL Server through ODBC)
+        if: ${{ !cancelled() && steps.servers_ready.outcome == 'success' }}
+        working-directory: adodbapi/test
+        run: python test_adodbapi_dbapi20.py --odbc
+
   build:
     name: Build sdist
     needs: test

@@ -61,20 +61,6 @@ clr.AddReference("System.Data")
 from System import Array, Byte, DateTime, DBNull, Enum, Int32, Int64, Object
 from System import Decimal as SystemDecimal
 from System.Data import CommandType, ConnectionState, IsolationLevel, ParameterDirection
-from System.Data.Odbc import (
-    OdbcCommand,
-    OdbcCommandBuilder,
-    OdbcConnection,
-    OdbcParameter,
-    OdbcType,
-)
-from System.Data.OleDb import (
-    OleDbCommand,
-    OleDbCommandBuilder,
-    OleDbConnection,
-    OleDbParameter,
-    OleDbType,
-)
 from System.Globalization import CultureInfo
 
 from collections.abc import Mapping
@@ -118,19 +104,60 @@ class _DataProvider(object):
         return Enum.ToObject(self.type_enum, code)
 
 
+def _import_provider(kind, env_var):
+    """The classes of ADO.NET provider System.Data.<kind> (OleDb or Odbc), or None if
+    this .NET runtime does not have it.
+
+    .NET Framework has both in System.Data. .NET (Core) has neither built in: they are
+    the NuGet packages System.Data.OleDb (Windows only) and System.Data.Odbc. Their
+    assembly is found by name, where the runtime looks for assemblies, or at the path
+    in environment variable env_var.
+    """
+    module_name = "System.Data." + kind
+    suffixes = ("Connection", "Command", "Parameter", "CommandBuilder", "Type")
+    names = [kind + suffix for suffix in suffixes]
+
+    def try_import():
+        try:
+            module = __import__(module_name, fromlist=names)
+            return [getattr(module, name) for name in names]
+        except Exception:
+            return None
+
+    classes = try_import()
+    if classes is None:
+        try:
+            clr.AddReference(module_name)
+        except Exception:
+            pass
+        classes = try_import()
+    path = os.environ.get(env_var)
+    if classes is None and path:
+        try:
+            if hasattr(clr, "AddReferenceToFileAndPath"):  # IronPython
+                clr.AddReferenceToFileAndPath(path)
+            else:  # pythonnet loads an assembly from a file path
+                clr.AddReference(path)
+        except Exception as e:
+            warnings.warn("%s: could not load %s: %s" % (env_var, path, e))
+        classes = try_import()
+    return classes
+
+
+_oledb_classes = _import_provider("OleDb", "ADODBAPI_OLEDB_ASSEMBLY")
+_odbc_classes = _import_provider("Odbc", "ADODBAPI_ODBC_ASSEMBLY")
+if _oledb_classes is None and _odbc_classes is None:
+    raise ImportError(
+        "adodbapi: this .NET runtime has neither System.Data.OleDb nor System.Data.Odbc.\n"
+        "On .NET (Core), get System.Data.Odbc.dll from its NuGet package (on Linux,\n"
+        "runtimes/linux/lib/<framework>/; on macOS, runtimes/osx/...) and set ADODBAPI_ODBC_ASSEMBLY to its path."
+    )
+
 # OleDbType values are the ADO DataTypeEnum values, so no mapping is needed.
-_OLEDB = _DataProvider(
-    "OleDb",
-    OleDbConnection,
-    OleDbCommand,
-    OleDbParameter,
-    OleDbCommandBuilder,
-    OleDbType,
-    None,
-)
+_OLEDB = None if _oledb_classes is None else _DataProvider("OleDb", *(_oledb_classes + [None]))
 
 
-def _odbc_type_map():
+def _odbc_type_map(OdbcType):
     names = [  # OdbcType name, ADO type -- the first ADO entry for each type is used for parameters
         ("NVarChar", adc.adVarWChar),
         ("NChar", adc.adWChar),
@@ -165,25 +192,19 @@ def _odbc_type_map():
     return result
 
 
-_ODBC = _DataProvider(
-    "Odbc",
-    OdbcConnection,
-    OdbcCommand,
-    OdbcParameter,
-    OdbcCommandBuilder,
-    OdbcType,
-    _odbc_type_map(),
-)
-# ADO types that ODBC parameters spell differently from the column types above
-_ODBC._from_ado.update(
-    {
-        adc.adBSTR: _ODBC._from_ado[adc.adVarWChar],
-        adc.adDate: _ODBC._from_ado[adc.adDBTimeStamp],
-        adc.adEmpty: _ODBC._from_ado[adc.adVarWChar],
-        # SQL_NUMERIC is core ODBC; some drivers (Access) reject SQL_DECIMAL and SQL_BIGINT parameters
-        adc.adDecimal: _ODBC._from_ado[adc.adNumeric],
-    }
-)
+_ODBC = None
+if _odbc_classes is not None:
+    _ODBC = _DataProvider("Odbc", *(_odbc_classes + [_odbc_type_map(_odbc_classes[-1])]))
+    # ADO types that ODBC parameters spell differently from the column types above
+    _ODBC._from_ado.update(
+        {
+            adc.adBSTR: _ODBC._from_ado[adc.adVarWChar],
+            adc.adDate: _ODBC._from_ado[adc.adDBTimeStamp],
+            adc.adEmpty: _ODBC._from_ado[adc.adVarWChar],
+            # SQL_NUMERIC is core ODBC; some drivers (Access) reject SQL_DECIMAL and SQL_BIGINT parameters
+            adc.adDecimal: _ODBC._from_ado[adc.adNumeric],
+        }
+    )
 
 _PROVIDER_KEY = re.compile(r"(?i)(^|;)\s*provider\s*=\s*([^;]*);?")
 
@@ -198,11 +219,23 @@ def choose_data_provider(connection_string):
     """
     m = _PROVIDER_KEY.search(connection_string)
     if m is None:
-        return _ODBC, connection_string  # ADO's default provider was MSDASQL (ODBC)
-    if m.group(2).strip().upper().startswith("MSDASQL"):
+        provider, string = _ODBC, connection_string  # ADO's default provider was MSDASQL (ODBC)
+    elif m.group(2).strip().upper().startswith("MSDASQL"):
         stripped = connection_string[: m.start()] + m.group(1) + connection_string[m.end() :]
-        return _ODBC, stripped.strip("; ")
-    return _OLEDB, connection_string
+        provider, string = _ODBC, stripped.strip("; ")
+    else:
+        if _OLEDB is None:
+            raise api.NotSupportedError(
+                "This .NET runtime has no OLE DB provider (System.Data.OleDb is Windows only):"
+                " use an ODBC connection string (Driver=... or DSN=...)"
+            )
+        return _OLEDB, connection_string
+    if provider is None:
+        raise api.NotSupportedError(
+            "This .NET runtime has no System.Data.Odbc: set ADODBAPI_ODBC_ASSEMBLY to the path"
+            " of System.Data.Odbc.dll"
+        )
+    return provider, string
 
 
 # ADO isolation level constants --> System.Data.IsolationLevel
