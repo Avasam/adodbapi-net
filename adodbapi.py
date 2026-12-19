@@ -58,7 +58,7 @@ if verbose:
 import clr
 
 clr.AddReference("System.Data")
-from System import Array, Byte, DateTime, DBNull, Enum, Int32, Int64
+from System import Array, Byte, DateTime, DBNull, Enum, Int32, Int64, Object
 from System import Decimal as SystemDecimal
 from System.Data import CommandType, ConnectionState, IsolationLevel, ParameterDirection
 from System.Data.Odbc import (
@@ -1060,7 +1060,7 @@ class Cursor(object):
                 while True:
                     if reader.FieldCount > 0:
                         columns = _describe_columns(reader, provider)
-                        values = Array[object]([None] * reader.FieldCount)
+                        values = Array[Object]([None] * reader.FieldCount)
                         rows = []
                         while reader.Read():
                             reader.GetValues(values)

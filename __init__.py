@@ -10,10 +10,14 @@ On CPython, use the adodbapi that is included in pywin32.
 import sys
 
 if getattr(getattr(sys, "implementation", None), "name", "") != "ironpython":
-    raise ImportError(
-        "This package (adodbapi-ironpython) runs only on IronPython 3.\n"
-        "On CPython, adodbapi is included in pywin32:  pip install pywin32"
-    )
+    # EXPERIMENT: on CPython, reach .NET through pythonnet's clr module
+    try:
+        import clr  # noqa: F401  (pythonnet; must load before any "from System import")
+    except ImportError:
+        raise ImportError(
+            "On CPython, adodbapi-ironpython needs pythonnet:  pip install pythonnet\n"
+            "(or use the adodbapi that is included in pywin32)"
+        )
 
 import time
 
