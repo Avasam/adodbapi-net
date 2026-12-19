@@ -13,7 +13,7 @@ for connecting to SQL Server, Access, MySQL, PostgreSQL and other ADO or ODBC da
 |---|---|---|
 | `adodbapi` (this project, also on [PyPI](https://pypi.org/project/adodbapi/)) | 2.6.x | IronPython 3, using ADO through COM |
 | [pywin32](https://github.com/mhammond/pywin32/tree/main/adodbapi) | 2.7 and later | CPython |
-| `adodbapi-ironpython` | 3.x | IronPython 3, using ADO.NET with OLE DB or ODBC (planned) |
+| [`adodbapi-ironpython`](https://pypi.org/project/adodbapi-ironpython/) | 3.x | IronPython 3, using ADO.NET with OLE DB or ODBC |
 
 ## Installing on IronPython 3.4 or later
 
@@ -23,14 +23,28 @@ From PyPI:
 ipy -m pip install adodbapi
 ```
 
-Or from a download on this page: unpack `adodbapi-2.6.3.tar.gz`, open a command window
+Or from a download on this page: unpack `adodbapi-2.6.4.tar.gz`, open a command window
 in the unpacked folder, and run:
 
 ```
 ipy setup.py install
 ```
 
-## What's new in 2.6.3
+## What's new in 2.6.4
+
+Fixes for bugs reported on this project's old tracker:
+
+- [#15](https://sourceforge.net/p/adodbapi/bugs/15/): dates before 1899-12-30 lost or gained part of a day.
+- [#17](https://sourceforge.net/p/adodbapi/bugs/17/): datetime parameters with milliseconds raised an error; milliseconds are now kept.
+- [#23](https://sourceforge.net/p/adodbapi/bugs/23/): `callproc` on a missing procedure now gives the server's own error.
+- [#25](https://sourceforge.net/p/adodbapi/bugs/25/): `autocommit = False` now starts a transaction, so `commit()` works.
+- [#27](https://sourceforge.net/p/adodbapi/bugs/27/): an empty string parameter is no longer stored as a single space.
+- Tested by CI on 32-bit and 64-bit IronPython against Access, SQL Server, MariaDB and PostgreSQL.
+
+[#21](https://sourceforge.net/p/adodbapi/bugs/21/) (datetime2 precision beyond milliseconds) needs ADO.NET:
+it is fixed in [adodbapi-ironpython 3.0](https://pypi.org/project/adodbapi-ironpython/).
+
+## 2.6.3
 
 - An IronPython 3 maintenance release, based on 2.6.2, with fixes for IronPython 3.
 - IronPython only: the CPython code and the Remote/Server (PyRO) modules have been removed.

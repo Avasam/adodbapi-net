@@ -144,7 +144,7 @@ Bug fixes from the old SourceForge tracker (<https://sourceforge.net/p/adodbapi/
 * \#27: an empty string parameter was stored as a single space.
 
 Not fixed: #21, reading datetime2 values keeps only milliseconds. ADO's COM date type holds
-no more; full precision is planned for adodbapi-ironpython 3.0 (ADO.NET).
+no more; adodbapi-ironpython 3.0 (ADO.NET) keeps full precision.
 
 ### 2.6.3
 
