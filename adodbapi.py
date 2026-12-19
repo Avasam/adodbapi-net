@@ -532,11 +532,15 @@ class _DeadConnection(Exception):
 
 # Driver objects (commands, connections) whose Python owner was dropped without close().
 # Left to the garbage collector, .NET frees their driver handles on its finalizer
-# thread, possibly while the program is using the same connection on its own thread;
-# MySQL Connector/ODBC does not survive that (access violations).  So __del__ only
+# thread, possibly while the program is using the same connection on its own thread.
+# On CPython (pythonnet), __del__ runs while the .NET objects are still alive, so it
 # queues them here (no driver call), and they are released on a user thread: at the
 # next connect(), cursor command or close(), and at exit.
+# On IronPython, __del__ itself runs on the finalizer thread, in the same batch as the
+# driver handles' own finalizers, which run anyway: queuing would only hand back
+# objects whose handles are already freed (and those can spoil the connection pool).
 _orphans = collections.deque()
+_queue_dropped = sys.implementation.name != "ironpython"
 
 
 def _dispose_all(queue):
@@ -896,9 +900,13 @@ class Connection(object):
         # IronPython runs this on the .NET finalizer thread, at the same time as the
         # program's own threads, and CPython may run it from any thread's garbage
         # collection: calling into the driver from here (rollback, Close) can corrupt a
-        # driver that is busy on another connection.  So queue the connection and its
-        # dropped commands, to be released by the next connect() or close() on a user
-        # thread (closing an ADO.NET connection rolls back an open transaction).
+        # driver that is busy on another connection.  On CPython, queue the connection
+        # and its dropped commands, to be released by the next connect() or close() on a
+        # user thread (closing an ADO.NET connection rolls back an open transaction);
+        # on IronPython only drop the reference (see _orphans).
+        if not _queue_dropped:
+            self.connector = None
+            return
         orphans = getattr(self, "_orphan_cmds", None)
         if orphans:
             _orphans.extend(orphans)
@@ -1093,7 +1101,7 @@ class Cursor(object):
         # thread, without calling the driver (see Connection.__del__), then do the
         # Python-side cleanup.
         cmd, self.cmd = getattr(self, "cmd", None), None
-        if cmd is not None:
+        if cmd is not None and _queue_dropped:
             conn = getattr(self, "connection", None)
             if conn is not None and conn.connector is not None:
                 conn._orphan_cmds.append(cmd)  # released by this connection's next command
