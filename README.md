@@ -3,23 +3,16 @@
 (Formerly `adodbapi-ironpython`.)
 
 A Python DB-API 2.0 (PEP 249) module that makes it easy to use Microsoft ADO
-for connecting with databases and other data sources, for **IronPython 3**.
+for connecting with databases and other data sources, for **IronPython 3** and for
+**CPython** (through pythonnet).
 
 It uses ADO.NET and works with either kind of connection: an **OLE DB** provider, using the
 same `Provider=...` connection strings as ADO, or an **ODBC** driver (`Driver=...` or
 `DSN=...`). Code imports it as `adodbapi`, as before.
 
-> **Important: this package (adodbapi-net) is for IronPython only.**
->
-> On CPython, adodbapi is part of pywin32. Do not install this package on CPython;
-> install pywin32 instead:
->
-> ```
-> pip install pywin32
-> ```
->
-> Installing or importing this package on CPython stops with an error message
-> that says the same.
+> **On CPython, pick one adodbapi.** pywin32 also includes an `adodbapi` (ADO through COM,
+> Windows only). Both install the `adodbapi` folder, so use either pywin32's or this package
+> in one Python environment, not both.
 
 ## Which adodbapi?
 
@@ -28,11 +21,8 @@ adodbapi now comes in three lines, with separate version numbers:
 | Package | Versions | For |
 |---|---|---|
 | `adodbapi` | 2.6.x | IronPython 3, using ADO through COM |
-| pywin32 | 2.7 and up | CPython: adodbapi is included in pywin32 |
-| `adodbapi-net` (this page) | 3.x | IronPython 3, using ADO.NET with OLE DB or ODBC |
-
-The adodbapi included in pywin32 is not installed from this page: `pip install pywin32`
-installs it, and pip keeps the two apart.
+| pywin32 | 2.7 and up | CPython on Windows: adodbapi is included in pywin32, using ADO through COM |
+| `adodbapi-net` (this page) | 3.x | IronPython 3, and CPython with pythonnet, using ADO.NET with OLE DB or ODBC |
 
 ## Installation
 
@@ -49,13 +39,24 @@ installs it, and pip keeps the two apart.
   `ipy32.exe` from the IronPython installer). On .NET 6 or later, also install the
   `System.Data.OleDb` NuGet package.
 
-* **CPython:** install pywin32 (`pip install pywin32`), which includes adodbapi.
+* **CPython 3, with pythonnet (installed with it):**
+
+  ```
+  pip install adodbapi-net
+  ```
+
+  If pywin32 is installed in the same environment, its `adodbapi` and this one share the
+  `adodbapi` folder: use a separate virtual environment for this package.
+
+  On Windows, pythonnet uses .NET Framework, which includes both OLE DB and ODBC.
+  On .NET (Core), for example on Linux, there is no OLE DB; for ODBC, get
+  `System.Data.Odbc.dll` from its NuGet package and set `ADODBAPI_ODBC_ASSEMBLY` to its path.
 
 ## Bug reports
 
-* **IronPython:** <https://github.com/vernondcole/adodbapi-net/issues>
+* **adodbapi-net (IronPython or CPython):** <https://github.com/vernondcole/adodbapi-net/issues>
   (IronPython bug tracking has moved there from SourceForge.)
-* **CPython (pywin32):** <https://github.com/mhammond/pywin32/issues>
+* **pywin32's adodbapi:** <https://github.com/mhammond/pywin32/issues>
 
 ## Features
 
@@ -97,6 +98,23 @@ adodbapi.apibase.variantConversions[adodbapi.ado_consts.adNumeric] = write_your_
 ```
 
 ## Release notes
+
+### 3.1
+
+The first release published on PyPI as `adodbapi-net`.
+
+* Runs on CPython through pythonnet (3.0 or later), as well as on IronPython 3.
+  On CPython, `setup.py` uses setuptools and installs pythonnet.
+* Runs on .NET (Core) as well as .NET Framework. System.Data.OleDb and System.Data.Odbc are
+  loaded only where this .NET runtime has them, and a connection string for a missing provider
+  raises `NotSupportedError`. `ADODBAPI_ODBC_ASSEMBLY` can name the System.Data.Odbc.dll to load.
+* MariaDB/MySQL over ODBC: Decimal parameters, and ints that would be sent as NUMERIC, are
+  sent as text, because MariaDB Connector/ODBC rounded NUMERIC parameters through a double.
+* On CPython, a cursor or connection dropped without `close()` no longer leaves its driver
+  handle to the .NET finalizer thread, which crashed 64-bit MySQL Connector/ODBC. The handle
+  is released at the next `connect()`, cursor command or `close()`, or at exit.
+* Tested by CI on Windows (IronPython and CPython 3.14 + pythonnet, 32- and 64-bit) and on
+  Linux (.NET 8, through unixODBC).
 
 ### 3.0
 

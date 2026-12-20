@@ -33,7 +33,7 @@ Result sets are read completely when a query executes, as ADO's client-side curs
 so rowcount is exact, several cursors can be open on one connection, and nextset() works.
 """
 
-__version__ = "3.0"
+__version__ = "3.1"
 version = "adodbapi v" + __version__
 
 import atexit

@@ -13,7 +13,7 @@ for connecting to SQL Server, Access, MySQL, PostgreSQL and other ADO or ODBC da
 |---|---|---|
 | `adodbapi` (this project, also on [PyPI](https://pypi.org/project/adodbapi/)) | 2.6.x | IronPython 3, using ADO through COM |
 | [pywin32](https://github.com/mhammond/pywin32/tree/main/adodbapi) | 2.7 and later | CPython |
-| [`adodbapi-net`](https://pypi.org/project/adodbapi-net/) (formerly [`adodbapi-ironpython`](https://pypi.org/project/adodbapi-ironpython/)) | 3.x | IronPython 3, using ADO.NET with OLE DB or ODBC |
+| [`adodbapi-net`](https://pypi.org/project/adodbapi-net/) (formerly [`adodbapi-ironpython`](https://pypi.org/project/adodbapi-ironpython/)) | 3.x | IronPython 3, and CPython with pythonnet, using ADO.NET with OLE DB or ODBC |
 
 ## Installing on IronPython 3.4 or later
 
