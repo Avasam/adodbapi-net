@@ -113,6 +113,24 @@ The first release published on PyPI as `adodbapi-net`.
 * On CPython, a cursor or connection dropped without `close()` no longer leaves its driver
   handle to the .NET finalizer thread, which crashed 64-bit MySQL Connector/ODBC. The handle
   is released at the next `connect()`, cursor command or `close()`, or at exit.
+* SQL Server's newer date and time types
+  ([pywin32 issue 1669](https://github.com/mhammond/pywin32/issues/1669)):
+  * `time` columns are read as `datetime.time`, and `datetime.time` works as a parameter
+    (before, it raised "Cannot convert ... to COMdate"). A time with microseconds is sent
+    as text, because the OLE DB and ODBC time parameter types hold whole seconds only.
+    Any other TIME column that .NET reads as a TimeSpan is read the same way, and a
+    value outside 0 to 24 hours (MySQL's TIME is a duration) as `datetime.timedelta`.
+  * `datetimeoffset` columns are read as aware `datetime` objects with their UTC offset.
+    On SQL Server, an aware `datetime` parameter is sent as ISO 8601 text, so the offset
+    is kept; before, it was dropped.
+  * `datetime2` keeps its full precision, as in 3.0. `date` columns are read as a
+    `datetime` at midnight, as ADO did.
+  * Over OLE DB, `cursor.description` gives these columns the type codes 145 (`time`) and
+    146 (`datetimeoffset`), which are the OLE DB type numbers and compare equal to
+    `adodbapi.DATETIME`.
+  * Over ODBC, System.Data.Odbc cannot read `time` or `datetimeoffset` columns ("Unknown
+    SQL type"). adodbapi now raises `NotSupportedError` with a hint: use OLE DB
+    (`Provider=MSOLEDBSQL`), or CAST the column in the query. Parameters of both types work.
 * Tested by CI on Windows (IronPython and CPython 3.14 + pythonnet, 32- and 64-bit) and on
   Linux (.NET 8, through unixODBC).
 
