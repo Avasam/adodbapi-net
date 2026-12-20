@@ -195,46 +195,8 @@ jobs:
           & "$env:PGBIN\psql" -v ON_ERROR_STOP=1 -h localhost -c "CREATE USER $env:ADODBAPI_PG_USER WITH PASSWORD '$env:ADODBAPI_PG_PASSWORD';"
           & "$env:PGBIN\psql" -v ON_ERROR_STOP=1 -h localhost -c "CREATE DATABASE $env:ADODBAPI_PG_DATABASE OWNER $env:ADODBAPI_PG_USER;"
 
-      # TEMPORARY diagnostic (64-bit only): cursors and connections dropped without
-      # close() against 64-bit MySQL Connector/ODBC, and the whole suite run repeatedly,
-      # on a copy of the package with the old code (1e44afd) and on the current code.
-      - name: "Diagnostic: copy of the package with the old code"
-        if: ${{ matrix.bits == 64 }}
-        run: |
-          git -C adodbapi fetch -q --depth=1 origin 1e44afd6d38131ac032c462039db0b93a0a75cb2
-          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\old" | Out-Null
-          Copy-Item -Recurse adodbapi "$env:RUNNER_TEMP\old\adodbapi"
-          git -C adodbapi show 1e44afd6d38131ac032c462039db0b93a0a75cb2:adodbapi.py |
-            Set-Content -Encoding utf8NoBOM "$env:RUNNER_TEMP\old\adodbapi\adodbapi.py"
-          if (Select-String -Quiet _orphans "$env:RUNNER_TEMP\old\adodbapi\adodbapi.py") { throw "old copy has the new code" }
-
-      - name: "Diagnostic: stress, old code"
-        if: ${{ !cancelled() && matrix.bits == 64 }}
-        continue-on-error: true
-        run: ${{ matrix.py }} adodbapi/.github/workflows/odbc-finalizer-stress.py "$env:RUNNER_TEMP\old" unfixed 300
-
-      - name: "Diagnostic: stress, current code"
-        if: ${{ !cancelled() && matrix.bits == 64 }}
-        continue-on-error: true
-        run: ${{ matrix.py }} adodbapi/.github/workflows/odbc-finalizer-stress.py "$env:GITHUB_WORKSPACE" fixed 300
-
-      - name: "Diagnostic: whole suite 10 times, old code"
-        if: ${{ !cancelled() && matrix.bits == 64 }}
-        continue-on-error: true
-        working-directory: ${{ runner.temp }}/old/adodbapi/test
-        env: { PY: "${{ matrix.py }}", LABEL: old code, REPEATS: "10" }
-        run: ${{ github.workspace }}/adodbapi/.github/workflows/repeat-tests.ps1
-
-      - name: "Diagnostic: whole suite 10 times, current code"
-        if: ${{ !cancelled() && matrix.bits == 64 }}
-        continue-on-error: true
-        working-directory: adodbapi/test
-        env: { PY: "${{ matrix.py }}", LABEL: current code, REPEATS: "10" }
-        run: ${{ github.workspace }}/adodbapi/.github/workflows/repeat-tests.ps1
-
       # ---------- Tests ----------
       - name: adodbapi unit tests, all engines
-        if: ${{ !cancelled() }}
         working-directory: adodbapi/test
         run: ${{ matrix.py }} adodbapitest.py --all --strict
 
