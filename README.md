@@ -1,4 +1,6 @@
-# adodbapi-ironpython
+# adodbapi-net
+
+(Formerly `adodbapi-ironpython`.)
 
 A Python DB-API 2.0 (PEP 249) module that makes it easy to use Microsoft ADO
 for connecting with databases and other data sources, for **IronPython 3**.
@@ -7,7 +9,7 @@ It uses ADO.NET and works with either kind of connection: an **OLE DB** provider
 same `Provider=...` connection strings as ADO, or an **ODBC** driver (`Driver=...` or
 `DSN=...`). Code imports it as `adodbapi`, as before.
 
-> **Important: this package (adodbapi-ironpython) is for IronPython only.**
+> **Important: this package (adodbapi-net) is for IronPython only.**
 >
 > On CPython, adodbapi is part of pywin32. Do not install this package on CPython;
 > install pywin32 instead:
@@ -27,7 +29,7 @@ adodbapi now comes in three lines, with separate version numbers:
 |---|---|---|
 | `adodbapi` | 2.6.x | IronPython 3, using ADO through COM |
 | pywin32 | 2.7 and up | CPython: adodbapi is included in pywin32 |
-| `adodbapi-ironpython` (this page) | 3.x | IronPython 3, using ADO.NET with OLE DB or ODBC |
+| `adodbapi-net` (this page) | 3.x | IronPython 3, using ADO.NET with OLE DB or ODBC |
 
 The adodbapi included in pywin32 is not installed from this page: `pip install pywin32`
 installs it, and pip keeps the two apart.
@@ -37,7 +39,7 @@ installs it, and pip keeps the two apart.
 * **IronPython 3.4 or higher, on Windows:**
 
   ```
-  ipy -m pip install adodbapi-ironpython
+  ipy -m pip install adodbapi-net
   ```
 
   Both this package and `adodbapi` 2.6.x install the `adodbapi` folder, so uninstall
@@ -51,7 +53,7 @@ installs it, and pip keeps the two apart.
 
 ## Bug reports
 
-* **IronPython:** <https://github.com/vernondcole/adodbapi-ironpython/issues>
+* **IronPython:** <https://github.com/vernondcole/adodbapi-net/issues>
   (IronPython bug tracking has moved there from SourceForge.)
 * **CPython (pywin32):** <https://github.com/mhammond/pywin32/issues>
 
@@ -98,7 +100,8 @@ adodbapi.apibase.variantConversions[adodbapi.ado_consts.adNumeric] = write_your_
 
 ### 3.0
 
-Published on PyPI as `adodbapi-ironpython`. Code still imports it as `adodbapi`.
+Published on PyPI as `adodbapi-ironpython`, the earlier name of `adodbapi-net`.
+Code still imports it as `adodbapi`.
 
 * adodbapi now uses ADO.NET (System.Data) instead of ADO through COM.
 * It works with either OLE DB providers or ODBC drivers, chosen by the connection string.
@@ -144,12 +147,12 @@ Bug fixes from the old SourceForge tracker (<https://sourceforge.net/p/adodbapi/
 * \#27: an empty string parameter was stored as a single space.
 
 Not fixed: #21, reading datetime2 values keeps only milliseconds. ADO's COM date type holds
-no more; adodbapi-ironpython 3.0 (ADO.NET) keeps full precision.
+no more; adodbapi-ironpython 3.0 (ADO.NET, now adodbapi-net) keeps full precision.
 
 ### 2.6.3
 
 * Published on PyPI as `adodbapi` (IronPython only); the copy in pywin32 continues as 2.7 and later.
-* IronPython bug tracking has moved to <https://github.com/vernondcole/adodbapi-ironpython/issues>
+* IronPython bug tracking has moved to <https://github.com/vernondcole/adodbapi-net/issues>
 * IronPython maintenance release, based on 2.6.2. IronPython support was removed from the
   copy of adodbapi in pywin32 (<https://github.com/mhammond/pywin32/tree/main/adodbapi>).
 * IronPython only: the CPython (pywin32) code, the Remote/Server (PyRO) modules and mxDateTime

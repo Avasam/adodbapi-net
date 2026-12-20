@@ -8,7 +8,7 @@ This project now serves IronPython 3. Install with "ipy -m pip install adodbapi"
 
 CPython users: adodbapi is part of pywin32 ("pip install pywin32"), version 2.7 and later. Do not install the PyPI adodbapi package on CPython.
 
-Current source and bug tracking for IronPython: https://github.com/vernondcole/adodbapi-ironpython
+Current source and bug tracking for IronPython: https://github.com/vernondcole/adodbapi-net
 CPython bug reports: https://github.com/mhammond/pywin32/issues
 
 The SourceForge code repository and bug tracker are kept as an archive.

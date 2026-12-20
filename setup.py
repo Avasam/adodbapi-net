@@ -1,6 +1,6 @@
 """adodbapi -- a pure Python PEP 249 DB-API package using Microsoft ADO
 
-This package (adodbapi-ironpython 3.x) runs only on IronPython 3. It uses ADO.NET,
+This package (adodbapi-net 3.x) runs only on IronPython 3. It uses ADO.NET,
 with either OLE DB providers or ODBC drivers.
 On CPython, adodbapi is included in pywin32 (version 2.7 and later).
 """
@@ -9,7 +9,7 @@ import sys
 
 if getattr(getattr(sys, "implementation", None), "name", "") != "ironpython":
     sys.exit(
-        "This package (adodbapi-ironpython) runs only on IronPython 3.\n"
+        "This package (adodbapi-net) runs only on IronPython 3.\n"
         "On CPython, adodbapi is included in pywin32:  pip install pywin32"
     )
 
@@ -27,15 +27,15 @@ Topic :: Software Development :: Libraries :: Python Modules
 Topic :: Database
 """
 
-NAME = "adodbapi-ironpython"
+NAME = "adodbapi-net"
 MAINTAINER = "Vernon Cole"
 MAINTAINER_EMAIL = "vernondcole@gmail.com"
 DESCRIPTION = (
     """PEP 249 DB-API for IronPython 3 over ADO.NET, using OLE DB or ODBC (CPython: use pywin32)."""
 )
-URL = "https://github.com/vernondcole/adodbapi-ironpython"
+URL = "https://github.com/vernondcole/adodbapi-net"
 PROJECT_URLS = [  # written to PKG-INFO by sdist_pkg_info_21 below
-    "Bug Tracker, https://github.com/vernondcole/adodbapi-ironpython/issues",
+    "Bug Tracker, https://github.com/vernondcole/adodbapi-net/issues",
     "adodbapi 2.6.x (ADO through COM), https://pypi.org/project/adodbapi/",
     "adodbapi in pywin32 (CPython), https://github.com/mhammond/pywin32/tree/main/adodbapi",
     "Bug Tracker (CPython), https://github.com/mhammond/pywin32/issues",
@@ -128,7 +128,7 @@ if __name__ == "__main__":
     refused = BUILT_DISTRIBUTIONS.intersection(sys.argv[1:])
     if refused:
         sys.exit(
-            "adodbapi-ironpython is released as a source distribution only; %s is not supported.\n"
+            "adodbapi-net is released as a source distribution only; %s is not supported.\n"
             "Install it from source:  ipy -m pip install adodbapi" % ", ".join(sorted(refused))
         )
     setup_package()
