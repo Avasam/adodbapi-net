@@ -15,7 +15,7 @@ if getattr(getattr(sys, "implementation", None), "name", "") != "ironpython":
         import clr  # noqa: F401  (pythonnet; must load before any "from System import")
     except ImportError:
         raise ImportError(
-            "On CPython, adodbapi-ironpython needs pythonnet:  pip install pythonnet\n"
+            "On CPython, adodbapi-net needs pythonnet:  pip install pythonnet\n"
             "(or use the adodbapi that is included in pywin32)"
         )
 
