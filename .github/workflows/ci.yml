@@ -3,7 +3,7 @@
 # Every server and driver is installed on the runner; adapted from pywin32's
 # .github/workflows/adodbapi_test.yaml.
 #
-# CD: the source distribution is built with IronPython (setup.py stops on CPython) and
+# CD: the source distribution is built with IronPython (its distutils writes the metadata) and
 # - published to PyPI when a version tag (v*) is pushed,
 # - published to TestPyPI when the workflow is run by hand with "testpypi" checked.
 # Both use PyPI trusted publishing, so no token is stored: the PyPI and TestPyPI projects
