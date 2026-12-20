@@ -26,7 +26,7 @@ Package                    Versions    For
 =========================  ==========  =========================================================
 ``adodbapi`` (this page)   2.6.x       IronPython 3, using ADO through COM
 pywin32                    2.7 and up  CPython: adodbapi is included in pywin32
-``adodbapi-ironpython``    3.x         IronPython 3, using ADO.NET with OLE DB or ODBC
+``adodbapi-net``           3.x         IronPython 3, using ADO.NET with OLE DB or ODBC
 =========================  ==========  =========================================================
 
 The adodbapi included in pywin32 is not installed from this page: ``pip install pywin32``
@@ -44,7 +44,7 @@ Installation
 Bug reports
 -----------
 
-* **IronPython:** https://github.com/vernondcole/adodbapi-ironpython/issues
+* **IronPython:** https://github.com/vernondcole/adodbapi-net/issues
   (IronPython bug tracking has moved there from SourceForge.)
 * **CPython (pywin32):** https://github.com/mhammond/pywin32/issues
 
@@ -100,13 +100,13 @@ Bug fixes from the old SourceForge tracker (https://sourceforge.net/p/adodbapi/b
 * #27: an empty string parameter was stored as a single space.
 
 Not fixed: #21, reading datetime2 values keeps only milliseconds. ADO's COM date type holds
-no more; adodbapi-ironpython 3.0 (ADO.NET) keeps full precision.
+no more; adodbapi-ironpython 3.0 (ADO.NET, now adodbapi-net) keeps full precision.
 
 2.6.3
 ~~~~~
 
 * Published on PyPI as ``adodbapi`` (IronPython only); the copy in pywin32 continues as 2.7 and later.
-* IronPython bug tracking has moved to https://github.com/vernondcole/adodbapi-ironpython/issues
+* IronPython bug tracking has moved to https://github.com/vernondcole/adodbapi-net/issues
 * IronPython maintenance release, based on 2.6.2. IronPython support was removed from the
   copy of adodbapi in pywin32 (https://github.com/mhammond/pywin32/tree/main/adodbapi).
 * IronPython only: the CPython (pywin32) code, the Remote/Server (PyRO) modules and mxDateTime

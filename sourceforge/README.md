@@ -13,7 +13,7 @@ for connecting to SQL Server, Access, MySQL, PostgreSQL and other ADO or ODBC da
 |---|---|---|
 | `adodbapi` (this project, also on [PyPI](https://pypi.org/project/adodbapi/)) | 2.6.x | IronPython 3, using ADO through COM |
 | [pywin32](https://github.com/mhammond/pywin32/tree/main/adodbapi) | 2.7 and later | CPython |
-| [`adodbapi-ironpython`](https://pypi.org/project/adodbapi-ironpython/) | 3.x | IronPython 3, using ADO.NET with OLE DB or ODBC |
+| [`adodbapi-net`](https://github.com/vernondcole/adodbapi-net) (formerly [`adodbapi-ironpython`](https://pypi.org/project/adodbapi-ironpython/)) | 3.x | IronPython 3, using ADO.NET with OLE DB or ODBC |
 
 ## Installing on IronPython 3.4 or later
 
@@ -42,7 +42,7 @@ Fixes for bugs reported on this project's old tracker:
 - Tested by CI on 32-bit and 64-bit IronPython against Access, SQL Server, MariaDB and PostgreSQL.
 
 [#21](https://sourceforge.net/p/adodbapi/bugs/21/) (datetime2 precision beyond milliseconds) needs ADO.NET:
-it is fixed in [adodbapi-ironpython 3.0](https://pypi.org/project/adodbapi-ironpython/).
+it is fixed in [adodbapi-ironpython 3.0](https://pypi.org/project/adodbapi-ironpython/) (now adodbapi-net).
 
 ## 2.6.3
 
@@ -56,8 +56,8 @@ The full release notes are in the readme inside the download.
 ## Source code and bug reports
 
 - **IronPython:** source and issues at
-  [github.com/vernondcole/adodbapi-ironpython](https://github.com/vernondcole/adodbapi-ironpython)
-  ([report a bug](https://github.com/vernondcole/adodbapi-ironpython/issues))
+  [github.com/vernondcole/adodbapi-net](https://github.com/vernondcole/adodbapi-net)
+  ([report a bug](https://github.com/vernondcole/adodbapi-net/issues))
 - **CPython:** [pywin32 issues](https://github.com/mhammond/pywin32/issues)
 
 The SourceForge code repository and bug tracker are no longer updated; they are kept as an archive.

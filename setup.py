@@ -34,7 +34,7 @@ DESCRIPTION = (
 )
 URL = "http://sourceforge.net/projects/adodbapi"
 PROJECT_URLS = [  # written to PKG-INFO by sdist_pkg_info_21 below
-    "Bug Tracker (IronPython), https://github.com/vernondcole/adodbapi-ironpython/issues",
+    "Bug Tracker (IronPython), https://github.com/vernondcole/adodbapi-net/issues",
     "adodbapi in pywin32 (CPython), https://github.com/mhammond/pywin32/tree/main/adodbapi",
     "Bug Tracker (CPython), https://github.com/mhammond/pywin32/issues",
 ]
