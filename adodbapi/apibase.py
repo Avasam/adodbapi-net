@@ -106,7 +106,6 @@ class FetchFailedError(OperationalError):
     returned. (Non-standard, added especially for django)
     """
 
-    pass
 
 
 # # # # # ----- Type Objects and Constructors ----- # # # # #
@@ -164,7 +163,7 @@ class FetchFailedError(OperationalError):
 #     b = makeByteBuffer(aString)
 #     return b
 # -----     Time converters ----------------------------------------------
-class TimeConverter(object):  # this is a generic time converter skeleton
+class TimeConverter:  # this is a generic time converter skeleton
     def __init__(self):  # the details will be filled in by instances
         self._ordinal_1899_12_31 = datetime.date(1899, 12, 31).toordinal() - 1
         # Use cls.types to compare if an input parameter is a datetime
@@ -665,7 +664,7 @@ variantConversions[adc.adGUID] = cvtGuid
 RS_ARRAY = 2
 
 
-class SQLrow(object):  # a single database row
+class SQLrow:  # a single database row
     # class to emulate a sequence, so that a column may be retrieved by either number or name
     def __init__(self, rows, index):  # "rows" is an _SQLrows object, index is which row
         self.rows = rows  # parent 'fetch' container object
@@ -675,7 +674,7 @@ class SQLrow(object):  # a single database row
         try:
             return self._getValue(self.rows.columnNames[name.lower()])
         except KeyError:
-            raise AttributeError('Unknown column name "{}"'.format(name))
+            raise AttributeError(f'Unknown column name "{name}"')
 
     def _getValue(self, key):  # key must be an integer
         # retrieve from two-dimensional array
@@ -734,7 +733,7 @@ class SQLrow(object):  # a single database row
     # # # #
 
 
-class SQLrows(object):
+class SQLrows:
     # class to emulate a sequence for multiple rows using a container object
     def __init__(self, ado_results, numberOfRows, cursor):
         self.ado_results = ado_results  # raw result of SQL get

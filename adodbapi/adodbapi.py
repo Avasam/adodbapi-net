@@ -79,12 +79,22 @@ try:  # .NET (Core): System.Data only forwards to System.Data.Common, which pyth
     clr.AddReference("System.Data.Common")
 except Exception:
     pass  # .NET Framework: the types are in System.Data itself
-from System import Array, Byte, DateTime, DBNull, Enum, Int32, Int64, Object, TimeSpan
-from System import Decimal as SystemDecimal
+from collections.abc import Mapping
+
+from System import (
+    Array,
+    Byte,
+    DateTime,
+    DBNull,
+    Decimal as SystemDecimal,
+    Enum,
+    Int32,
+    Int64,
+    Object,
+    TimeSpan,
+)
 from System.Data import CommandType, ConnectionState, IsolationLevel, ParameterDirection
 from System.Globalization import CultureInfo
-
-from collections.abc import Mapping
 
 # --- define objects to smooth out Python3000 <-> Python 2 differences
 unicodeType = str
@@ -94,7 +104,7 @@ maxint = sys.maxsize
 
 
 # -----------------  data provider selection -----------------
-class _DataProvider(object):
+class _DataProvider:
     """The ADO.NET classes used for one kind of connection string, and how its column
     type codes map to ADO type codes (which adodbapi uses for conversions and type objects)."""
 
@@ -553,7 +563,7 @@ def _parameter_ado_type(provider, p):
     return provider.ado_type(p.OdbcType)
 
 
-class _ColumnMajor(object):
+class _ColumnMajor:
     """Rows read from a data reader, indexed [column, row] like the array ADO's GetRows returned."""
 
     def __init__(self, rows):
@@ -567,7 +577,7 @@ class _ColumnMajor(object):
         return len(self.rows)
 
 
-class _ResultSet(object):
+class _ResultSet:
     """One result set read completely from an ADO.NET data reader."""
 
     def __init__(self, columns, rows):
@@ -665,7 +675,7 @@ atexit.register(_dispose_all, _orphans)
 
 
 # # # # # ----- the Class that defines a connection ----- # # # # #
-class Connection(object):
+class Connection:
     # include connection attributes as class attributes required by api definition.
     Warning = api.Warning
     Error = api.Error
@@ -714,7 +724,7 @@ class Connection(object):
         try:
             # insert keyword arguments
             self.connection_string = kwargs["connection_string"] % kwargs
-        except Exception as e:
+        except Exception:
             self._raiseConnectionError(
                 KeyError, "Python string format error in connection string->"
             )
@@ -1046,7 +1056,7 @@ class Connection(object):
 
 
 # # # # # ----- the Class that defines a cursor ----- # # # # #
-class Cursor(object):
+class Cursor:
     ## ** api required attributes:
     ## description...
     ##    This read-only attribute is a sequence of 7-item sequences.
