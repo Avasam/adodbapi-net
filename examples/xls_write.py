@@ -3,7 +3,7 @@ import datetime
 import adodbapi
 
 try:
-    import adodbapi.is64bit as is64bit
+    from adodbapi import is64bit
 
     is64 = is64bit.Python()
 except ImportError:
