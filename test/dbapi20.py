@@ -1,5 +1,5 @@
-#!/usr/bin/env python
 # Vendored from https://github.com/baztian/dbapi-compliance, keep it comparable to upstream
+# ruff: noqa: UP031
 """Python DB API 2.0 driver compliance unit test suite.
 
    This software is Public Domain and may be used without restrictions.
@@ -117,7 +117,7 @@ class DatabaseAPI20Test(unittest.TestCase):
         driver = None
     connect_args: "ClassVar[tuple[str, ...]]" = ()  # quoted: IronPython evaluates class annotations
     """List of arguments to pass to connect"""
-    connect_kw_args: "ClassVar[dict[str, Any]]" = {}
+    connect_kw_args: "ClassVar[dict[str, Any]]" = {}  # noqa: RUF012 # False-positive with quoted annotations # astral-sh/ruff#12288
     """Keyword arguments for connect"""
     table_prefix = "dbapi20test_"
     """If you need to specify a prefix for tables"""
@@ -393,7 +393,7 @@ class DatabaseAPI20Test(unittest.TestCase):
         self.assertRaises(self.driver.Error, con.commit)
 
         # connection.close should raise an Error if called more than once
-        #!!! reasonable persons differ about the usefulness of this test and this feature !!!
+        # !!! reasonable persons differ about the usefulness of this test and this feature !!!
         if TEST_FOR_NON_IDEMPOTENT_CLOSE:
             self.assertRaises(self.driver.Error, con.close)
         else:
@@ -576,7 +576,7 @@ class DatabaseAPI20Test(unittest.TestCase):
         finally:
             con.close()
 
-    samples = [
+    samples: "ClassVar" = [  # noqa: RUF012 # False-positive with quoted annotations # astral-sh/ruff#12288
         "Carlton Cold",
         "Carlton Draft",
         "Mountain Goat",
