@@ -1,4 +1,3 @@
-#!/usr/bin/env python
 """Configure this in order to run the testcases."""
 
 import os

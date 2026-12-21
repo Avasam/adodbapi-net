@@ -1160,7 +1160,7 @@ class TestADOwithSQLServer(CommonDBTests):
             ],
         )
         for n, value in enumerate(values):
-            got = self.helpReadTimeColumn(crsr, "SELECT t FROM #tm WHERE n = %d" % n)
+            got = self.helpReadTimeColumn(crsr, f"SELECT t FROM #tm WHERE n = {n}")
             if got is not None:
                 self.assertEqual(
                     got, value, f"got {got!r}, description {crsr.description!r}"
@@ -1205,7 +1205,7 @@ class TestADOwithSQLServer(CommonDBTests):
             ],
         )
         for n, value in enumerate(values):
-            got = self.helpReadTimeColumn(crsr, "SELECT d FROM #dto WHERE n = %d" % n)
+            got = self.helpReadTimeColumn(crsr, f"SELECT d FROM #dto WHERE n = {n}")
             if got is not None:
                 self.assertEqual(
                     got, value, f"got {got!r}, description {crsr.description!r}"

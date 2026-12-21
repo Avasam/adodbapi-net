@@ -503,8 +503,13 @@ def _make_parameter(
         return p
     adotype = api.pyTypeToADOType(value)
     net_value, adotype, precision, scale = _to_dotnet(value, adotype)
-    if adotype == adc.adDBTimeStamp and precision is None:  # a datetime with a fraction
-        if jet and provider is _OLEDB:
+    if (
+        # a datetime with a fraction
+        adotype == adc.adDBTimeStamp
+        and precision is None
+        and jet
+        and provider is _OLEDB
+    ):
             adotype, scale = adc.adDate, None
     p = provider.Parameter()
     p.ParameterName = name
@@ -989,9 +994,7 @@ class Connection:
         if self.last_error is None:
             return
         errors = _provider_errors(self.last_error)
-        print(
-            "Data provider errors:(%i) %s" % (len(errors), _error_text(self.last_error))
-        )
+        print(f"Data provider errors: ({len(errors)}) {_error_text(self.last_error)}")
         for e in errors:
             print(f"Description: {e.Message}")
             print(f"Source: {e.Source}")
@@ -1375,8 +1378,7 @@ class Cursor:
             ]
             if len(parameters) != len(inputs):
                 raise api.ProgrammingError(
-                    "You must supply %d parameters for this stored procedure"
-                    % len(inputs)
+                    f"You must supply {len(inputs)} parameters for this stored procedure"
                 )
             for p, value in zip(inputs, parameters):
                 p.Value = _to_dotnet(value, _parameter_ado_type(provider, p))[0]
@@ -1390,7 +1392,7 @@ class Cursor:
                 self.cmd.Parameters.Add(
                     _make_parameter(
                         provider,
-                        "p%i" % i,
+                        f"p{i}",
                         value,
                         self.connection._jet,
                         self.connection._decimal_as_text,
@@ -1438,7 +1440,7 @@ class Cursor:
         if self._parameter_names:  # named parameters: the list of expected names
             items = [(name, parameters[name]) for name in self._parameter_names]
         else:  # the usual sequence of parameters
-            items = [("p%i" % i, value) for i, value in enumerate(parameters)]
+            items = [(f"p{i}", value) for i, value in enumerate(parameters)]
         for name, value in items:
             try:
                 p = _make_parameter(
