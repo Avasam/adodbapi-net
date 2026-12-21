@@ -442,8 +442,9 @@ jobs:
       - name: On a version tag, check that it matches the package version
         if: startsWith(github.ref, 'refs/tags/v')
         run: |
-          if [ ! -f "dist/adodbapi_net-${GITHUB_REF_NAME#v}.tar.gz" ]; then
-            echo "::error::Tag $GITHUB_REF_NAME does not match the built version: $(ls dist)"
+          version="$(uv version --short)"
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match the version in pyproject.toml: $version"
             exit 1
           fi
 
