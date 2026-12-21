@@ -11,16 +11,19 @@ import numbers
 import re
 import sys
 import time
+from collections.abc import Iterable, Mapping
+from typing import TYPE_CHECKING, TypeVar
 
-# noinspection PyUnresolvedReferences
+from System import DateTime, DateTimeOffset, DBNull, TimeSpan
+
 from . import ado_consts as adc
+
+if TYPE_CHECKING:
+    _V = TypeVar("_V")
 
 verbose = False  # debugging flag
 
 onIronPython = True  # this package runs only on IronPython (checked in __init__.py)
-# we need type definitions for odd data we may need to convert
-# noinspection PyUnresolvedReferences
-from System import DateTime, DateTimeOffset, DBNull, TimeSpan
 
 NullTypes = (type(None), DBNull)
 
@@ -617,21 +620,43 @@ def convert_to_python(variant, func):  # convert DB value into Python value
     return func(variant)  # call the appropriate conversion function
 
 
-class MultiMap(dict):  # builds a dictionary from {(sequence,of,keys) : function}
-    """A dictionary of ado.type : function -- but you can set multiple items by passing a sequence of keys"""
+if TYPE_CHECKING:
 
-    # useful for defining conversion functions for groups of similar data types.
-    def __init__(self, aDict):
-        for k, v in list(aDict.items()):
-            self[k] = v  # we must call __setitem__
+    class MultiMap(dict[int, _V]):
+        """A dictionary of `{ado.type : value}`,
+        but you can set multiple items by passing an iterable of keys.
 
-    def __setitem__(self, adoType, cvtFn):
-        "set a single item, or a whole sequence of items"
-        try:  # user passed us a sequence, set them individually
-            for type in adoType:
-                dict.__setitem__(self, type, cvtFn)
-        except TypeError:  # a single value fails attempt to iterate
-            dict.__setitem__(self, adoType, cvtFn)
+        Built from a `{(iterable, of, keys): value}` mapping.
+        Useful for defining conversion functions for groups of similar data types.
+        """
+
+        def __init__(self, aDict: "Mapping[Iterable[int] | int, _V]") -> None: ...
+
+        def __setitem__(self, key_or_keys: "Iterable[int] | int", value: _V) -> None:
+            """Set a single item, or a whole iterable of items."""
+
+else:
+
+    class MultiMap(dict):
+        """A dictionary of `{ado.type : value}`,
+        but you can set multiple items by passing an iterable of keys.
+
+        Built from a `{(iterable, of, keys): value}` mapping.
+        Useful for defining conversion functions for groups of similar data types.
+        """
+
+        def __init__(self, aDict) -> None:
+            for k, v in aDict.items():
+                self[k] = v  # we must call __setitem__
+
+        def __setitem__(self, key_or_keys, value) -> None:
+            """Set a single item, or a whole iterable of items."""
+            if isinstance(key_or_keys, Iterable):
+                # user passed us an iterable, set them individually
+                for key in key_or_keys:
+                    dict.__setitem__(self, key, value)
+            else:
+                dict.__setitem__(self, key_or_keys, value)
 
 
 # initialize variantConversions dictionary used to convert SQL to Python

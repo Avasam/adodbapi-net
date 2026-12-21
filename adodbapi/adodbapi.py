@@ -88,6 +88,7 @@ from System import (
     DBNull,
     Decimal as SystemDecimal,
     Enum,
+    IDisposable,
     Int32,
     Int64,
     Object,
@@ -380,7 +381,7 @@ defaultIsolationLevel = adc.adXactReadCommitted
 # reads result sets completely, which is how ADO's client-side cursors (adUseClient) worked.
 defaultCursorLocation = adc.adUseClient
 
-dateconverter = api.pythonDateTimeConverter()  # default
+dateconverter: api.TimeConverter = api.pythonDateTimeConverter()  # default
 
 
 def format_parameters(parameters, show_value=False):
@@ -653,7 +654,7 @@ class _DeadConnection(Exception):
 # On IronPython, __del__ itself runs on the finalizer thread, in the same batch as the
 # driver handles' own finalizers, which run anyway: queuing would only hand back
 # objects whose handles are already freed (and those can spoil the connection pool).
-_orphans = collections.deque()
+_orphans: "collections.deque[IDisposable]" = collections.deque()
 _queue_dropped = sys.implementation.name != "ironpython"
 
 
@@ -1533,7 +1534,7 @@ class Cursor:
             self._raiseCursorError(
                 api.FetchFailedError, "fetch() on closed connection or empty query set"
             )
-            return
+            return []
 
         start = self.rs.position
         end = len(self.rs.rows) if not limit else min(start + limit, len(self.rs.rows))
