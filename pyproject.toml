@@ -24,6 +24,7 @@ classifiers = [
   "Development Status :: 5 - Production/Stable",
   "Intended Audience :: Developers",
   "Operating System :: Microsoft :: Windows",
+  "Operating System :: POSIX :: Linux",
   "Programming Language :: Python",
   "Programming Language :: Python :: 3",
   "Programming Language :: Python :: Implementation :: CPython",
@@ -34,7 +35,7 @@ classifiers = [
   "Topic :: Database",
 ]
 # IronPython has .NET built in.
-dependencies = ["pythonnet>=3.0; platform_python_implementation != 'IronPython'"]
+dependencies = ["pythonnet>=3.0.5; platform_python_implementation != 'IronPython'"]
 
 [project.urls]
 Homepage = "https://github.com/vernondcole/adodbapi-net"
@@ -44,7 +45,7 @@ Homepage = "https://github.com/vernondcole/adodbapi-net"
 "Bug Tracker (CPython)" = "https://github.com/mhammond/pywin32/issues"
 
 [tool.setuptools]
-platforms = ["Windows"]
+platforms = ["Windows", "Linux"]
 packages = ["adodbapi"]
 
 [tool.setuptools.dynamic]
