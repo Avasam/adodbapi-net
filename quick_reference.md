@@ -10,7 +10,7 @@ using IronPython 3. (On CPython, adodbapi is included in pywin32.)
 Source home page:
 <https://github.com/mhammond/pywin32/tree/master/adodbapi>
 
-For complete installation instructions, see the readme.rst file, which you may
+For complete installation instructions, see the README.md file, which you may
 also find at
 <https://pypi.python.org/pypi/adodbapi>. Quick installation instructions
 (for users of CPython) are as follows: `pip3 install pywin32`.

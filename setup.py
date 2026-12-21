@@ -1,16 +1,12 @@
 """adodbapi -- a pure Python PEP 249 DB-API package using Microsoft ADO
 
-This release (2.6.x) runs only on IronPython 3.
-On CPython, adodbapi is included in pywin32 (version 2.7 and later).
+This package (adodbapi-net 3.x) uses ADO.NET, with either OLE DB providers or ODBC
+drivers. It runs on IronPython 3, and on CPython through pythonnet (installed with it).
 """
 
 import sys
 
-if getattr(getattr(sys, "implementation", None), "name", "") != "ironpython":
-    sys.exit(
-        "This release of adodbapi (2.6.x, from PyPI) runs only on IronPython 3.\n"
-        "On CPython, adodbapi is included in pywin32:  pip install pywin32"
-    )
+ON_IRONPYTHON = getattr(getattr(sys, "implementation", None), "name", "") == "ironpython"
 
 CLASSIFIERS = """\
 Development Status :: 5 - Production/Stable
@@ -19,6 +15,7 @@ License :: OSI Approved :: GNU Library or Lesser General Public License (LGPL)
 Operating System :: Microsoft :: Windows
 Programming Language :: Python
 Programming Language :: Python :: 3
+Programming Language :: Python :: Implementation :: CPython
 Programming Language :: Python :: Implementation :: IronPython
 Programming Language :: SQL
 Topic :: Software Development
@@ -26,15 +23,16 @@ Topic :: Software Development :: Libraries :: Python Modules
 Topic :: Database
 """
 
-NAME = "adodbapi"
+NAME = "adodbapi-net"
 MAINTAINER = "Vernon Cole"
 MAINTAINER_EMAIL = "vernondcole@gmail.com"
 DESCRIPTION = (
-    """PEP 249 DB-API using Microsoft ADO, for IronPython 3. On CPython, adodbapi is part of pywin32."""
+    """PEP 249 DB-API over ADO.NET, using OLE DB or ODBC, for IronPython 3 and CPython (with pythonnet)."""
 )
-URL = "http://sourceforge.net/projects/adodbapi"
+URL = "https://github.com/vernondcole/adodbapi-net"
 PROJECT_URLS = [  # written to PKG-INFO by sdist_pkg_info_21 below
-    "Bug Tracker (IronPython), https://github.com/vernondcole/adodbapi-net/issues",
+    "Bug Tracker, https://github.com/vernondcole/adodbapi-net/issues",
+    "adodbapi 2.6.x (ADO through COM), https://pypi.org/project/adodbapi/",
     "adodbapi in pywin32 (CPython), https://github.com/mhammond/pywin32/tree/main/adodbapi",
     "Bug Tracker (CPython), https://github.com/mhammond/pywin32/issues",
 ]
@@ -55,6 +53,17 @@ a.close()
 
 
 def setup_package():
+    if not ON_IRONPYTHON:
+        # CPython: setuptools (distutils is gone from 3.12), and pythonnet for .NET.
+        # The sdist is built with IronPython (below), so no sdist changes here.
+        from setuptools import setup
+
+        setup(
+            install_requires=["pythonnet>=3.0"],
+            **_common_arguments()
+        )
+        return
+
     import os
     from distutils.command.build_py import build_py
     from distutils.command.sdist import sdist
@@ -91,13 +100,17 @@ def setup_package():
                 for h in headers
             ]
             headers += ["Project-URL: " + u for u in PROJECT_URLS]
-            text = "\n".join(headers) + "\nDescription-Content-Type: text/x-rst\n\n"
+            text = "\n".join(headers) + "\nDescription-Content-Type: text/markdown\n\n"
             text += "\n".join(description or []).rstrip() + "\n"
             with open(pkg_info, "wb") as f:
                 f.write(text.encode("utf-8"))
 
-    setup(
-        cmdclass={"build_py": build_py, "sdist": sdist_pkg_info_21},
+    setup(cmdclass={"build_py": build_py, "sdist": sdist_pkg_info_21}, **_common_arguments())
+    return
+
+
+def _common_arguments():
+    return dict(
         name=NAME,
         maintainer=MAINTAINER,
         maintainer_email=MAINTAINER_EMAIL,
@@ -105,7 +118,7 @@ def setup_package():
         url=URL,
         keywords="database ado odbc dbapi db-api Microsoft SQL",
         ##        download_url=DOWNLOAD_URL,
-        long_description=open("readme.rst").read().replace("\r\n", "\n"),  # IronPython keeps CRs
+        long_description=open("README.md").read().replace("\r\n", "\n"),  # IronPython keeps CRs
         license=LICENSE,
         classifiers=CLASSIFIERS,
         author=AUTHOR,
@@ -115,18 +128,7 @@ def setup_package():
         package_dir={"adodbapi": ""},
         packages=["adodbapi"],
     )
-    return
 
-
-# This package is released as a source distribution only: a wheel (or other built
-# distribution) would let pip install it on CPython without running the check above.
-BUILT_DISTRIBUTIONS = {"bdist", "bdist_wheel", "bdist_egg", "bdist_dumb", "bdist_msi", "bdist_wininst", "bdist_rpm"}
 
 if __name__ == "__main__":
-    refused = BUILT_DISTRIBUTIONS.intersection(sys.argv[1:])
-    if refused:
-        sys.exit(
-            "adodbapi 2.6.x is released as a source distribution only; %s is not supported.\n"
-            "Install it from source:  ipy -m pip install adodbapi" % ", ".join(sorted(refused))
-        )
     setup_package()

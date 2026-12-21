@@ -63,8 +63,16 @@ conn_kws["provider"] = (
     )
 )
 connStr = "%(provider)s; %(security)s; Initial Catalog=%(name)s;Data Source=%(host)s"
-
-if sys.platform == "win32" and node != "z-PC":
+if "--odbc" in sys.argv:  # an ODBC driver, as on Linux, which has no OLE DB
+    sys.argv.remove("--odbc")  # unittest would reject it
+    del conn_kws["provider"], conn_kws["macro_auto_security"]
+    conn_kws["driver"] = os.environ.get("ADODBAPI_MSSQL_ODBC_DRIVER", "ODBC Driver 17 for SQL Server")
+    connStr = "Driver={%(driver)s};Server=%(host)s;Database=%(name)s;TrustServerCertificate=yes;"
+    if conn_kws["user"]:
+        connStr += "Uid=%(user)s;Pwd=%(password)s;"
+    else:
+        connStr += "Trusted_Connection=yes;"
+elif sys.platform == "win32" and node != "z-PC":
     pass  # default should make a local SQL Server connection
 elif node == "xxx":  # try Postgres database
     connStr = "Driver={PostgreSQL Unicode};Server=25.223.161.222;Database=adotest;uid=adotestuser;pwd=12345678;"

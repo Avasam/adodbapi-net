@@ -75,6 +75,19 @@ def makelocaldb(server, database):
         conn.close()
 
 
+def _com_call(obj, method, *args):
+    """Call a method of a late-bound COM object (a System.__ComObject).
+
+    IronPython binds COM methods by name; pythonnet does not, so call through .NET
+    reflection, which goes through the object's IDispatch on both."""
+    from System import Array, Object
+    from System.Reflection import BindingFlags
+
+    return obj.GetType().InvokeMember(
+        method, BindingFlags.InvokeMethod, None, obj, Array[Object](list(args))
+    )
+
+
 def makemdb(testfolder, mdb_name):
     # following setup code borrowed from pywin32 odbc test suite
     # kindly contributed by Frank Millman.
@@ -84,7 +97,7 @@ def makemdb(testfolder, mdb_name):
     if os.path.isfile(_accessdatasource):
         print("using JET database=", _accessdatasource)
     else:
-        from System import Activator, Type  # IronPython: DAO through .NET COM interop
+        from System import Activator, Type  # DAO through .NET COM interop
 
         # Create a brand-new database - what is the story with these?
         dbe = None
@@ -96,10 +109,13 @@ def makemdb(testfolder, mdb_name):
                 pass
         if dbe:
             print("    ...Creating ACCESS db at " + _accessdatasource)
-            newdb = dbe.CreateDatabase(
-                _accessdatasource, ";LANGID=0x0409;CP=1252;COUNTRY=0"  # dbLangGeneral
+            newdb = _com_call(
+                dbe,
+                "CreateDatabase",
+                _accessdatasource,
+                ";LANGID=0x0409;CP=1252;COUNTRY=0",  # dbLangGeneral
             )
-            newdb.Close()
+            _com_call(newdb, "Close")
         else:
             print("    ...copying test ACCESS db to " + _accessdatasource)
             mdbName = os.path.abspath(

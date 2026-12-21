@@ -1,9 +1,9 @@
-# CI: the adodbapi tests on IronPython 3.4 (64-bit ipy.exe and 32-bit ipy32.exe) against
-# all four database engines: Microsoft SQL Server, PostgreSQL, MariaDB and Access (ACE/Jet).
+# CI: the adodbapi tests on IronPython 3.4 (64-bit ipy.exe and 32-bit ipy32.exe) and, on the
+# pythonnet branch, CPython + pythonnet (64- and 32-bit) against all four database engines: Microsoft SQL Server, PostgreSQL, MariaDB and Access (ACE/Jet).
 # Every server and driver is installed on the runner; adapted from pywin32's
 # .github/workflows/adodbapi_test.yaml.
 #
-# CD: the source distribution is built with IronPython (setup.py stops on CPython) and
+# CD: the source distribution is built with IronPython (its distutils writes the metadata) and
 # - published to PyPI when a version tag (v*) is pushed,
 # - published to TestPyPI when the workflow is run by hand with "testpypi" checked.
 # Both use PyPI trusted publishing, so no token is stored: the PyPI and TestPyPI projects
@@ -53,18 +53,33 @@ env:
 
 jobs:
   test:
-    name: All engines, IronPython 3.4 ${{ matrix.bits }}-bit
+    name: All engines, ${{ matrix.interpreter }} ${{ matrix.bits }}-bit
     runs-on: windows-2022
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
         include:
-          - bits: 64
-            ipy: ipy.exe
+          - interpreter: IronPython 3.4
+            bits: 64
+            py: ipy.exe
             odbc-platform: 64-bit
-          - bits: 32
-            ipy: ipy32.exe
+          - interpreter: IronPython 3.4
+            bits: 32
+            py: ipy32.exe
+            odbc-platform: 32-bit
+          # EXPERIMENT (pythonnet branch): pythonnet on .NET Framework, its default on Windows
+          - interpreter: CPython 3.14 + pythonnet
+            cpython: "3.14"
+            bits: 64
+            architecture: x64
+            py: python
+            odbc-platform: 64-bit
+          - interpreter: CPython 3.14 + pythonnet
+            cpython: "3.14"
+            bits: 32
+            architecture: x86
+            py: python
             odbc-platform: 32-bit
     defaults:
       run:
@@ -77,6 +92,7 @@ jobs:
           path: adodbapi
 
       - name: Install IronPython 3.4.2
+        if: ${{ !matrix.cpython }}
         run: |
           $msi = Join-Path $env:RUNNER_TEMP "IronPython.msi"
           Invoke-WebRequest $env:IRONPYTHON_MSI_URL -OutFile $msi
@@ -87,28 +103,52 @@ jobs:
           "C:\Program Files\IronPython 3.4" >> $env:GITHUB_PATH
 
       - name: Show IronPython
-        run: ${{ matrix.ipy }} -c "import sys; print(sys.version); print(sys.implementation.name)"
+        if: ${{ !matrix.cpython }}
+        run: ${{ matrix.py }} -c "import sys; print(sys.version); print(sys.implementation.name)"
 
       # ---------- Database servers ----------
-      # SQL Server setup fails on disks reporting a physical sector size over 4 KB, which
-      # some runner VMs do; Microsoft's registry workaround needs a reboot:
+      # SQL Server fails to start on disks reporting a physical sector size over 4 KB, which
+      # some runner VMs do. Microsoft's registry workaround needs a reboot, so it can't help here:
       # https://learn.microsoft.com/troubleshoot/sql/database-engine/database-file-operations/troubleshoot-os-4kb-disk-sector-size
-      - name: Check the disk sector size SQL Server needs
+      # On such a runner, SQL Server is installed on a virtual disk instead (as in pywin32 #2872).
+      - name: Detect disk sectors too large for SQL Server
+        id: disk_sectors
         run: |
           $info = fsutil fsinfo sectorinfo C:
           $info | Select-String "PhysicalBytesPerSectorFor"
           $line = $info | Select-String "^PhysicalBytesPerSectorForAtomicity" | Select-Object -First 1
           $bytes = [int]($line.Line -split ":")[-1].Trim()
           if ($bytes -gt 4096) {
-            "::error::This runner's disk has $bytes-byte physical sectors; SQL Server can't install on it. Re-run this job to get another runner."
-            exit 1
+            "::notice::This runner's disk has $bytes-byte physical sectors; installing SQL Server on a virtual disk."
+            "too_large=true" >> $env:GITHUB_OUTPUT
           }
+
+      # Mounted where ankane/setup-sqlserver will create the instance folder, so it needs no extra options.
+      # It must be a .vhd: that format always reports 512-byte sectors, unlike .vhdx.
+      - name: Mount a virtual disk for SQL Server
+        if: ${{ steps.disk_sectors.outputs.too_large == 'true' }}
+        run: |
+          $vhd = "$env:RUNNER_TEMP\sqlserver.vhd"
+          # "MSSQL17" is SQL Server 2025, keep in sync with sqlserver-version below
+          $instance = "$env:ProgramFiles\Microsoft SQL Server\MSSQL17.MSSQLSERVER"
+          New-Item -ItemType Directory -Force $instance | Out-Null
+          @"
+          create vdisk file="$vhd" maximum=10240 type=expandable
+          attach vdisk
+          create partition primary
+          format fs=ntfs quick
+          assign mount="$instance"
+          "@ | Set-Content "$env:RUNNER_TEMP\sqlserver-vhd.txt"
+          diskpart /s "$env:RUNNER_TEMP\sqlserver-vhd.txt"
+          if ($LASTEXITCODE) { throw "diskpart failed with exit code $LASTEXITCODE" }
+          Get-DiskImage $vhd | Get-Disk | Format-List LogicalSectorSize, PhysicalSectorSize
 
       - name: Start SQL Server
         uses: ankane/setup-sqlserver@82b78e23506d0c8acfb64e05728ac450ff8a98c6 # v1
         with:
           # Required by the action: accepts the SQL Server (Express) EULA for this CI runner.
           accept-eula: true
+          sqlserver-version: "2025"
 
       - name: Start MariaDB
         uses: ankane/setup-mariadb@6d0f4c60a92ccfffa65f777e7262efe2e15ff81d # v1
@@ -124,9 +164,10 @@ jobs:
 
       # ---------- Client drivers ----------
       - name: Install OLE DB and ODBC drivers
-        run: choco install msoledbsql psqlodbc mysql.odbc -y --no-progress
+        run: choco install msoledbsql psqlodbc -y --no-progress
 
-      # 64-bit: the ACE OLE DB provider for Access. 32-bit: MySQL Connector/ODBC (Jet ships with Windows).
+      # 64-bit: the ACE OLE DB provider for Access (32-bit uses Jet, which ships with Windows).
+      # Both: MariaDB Connector/ODBC.
       - name: Install ${{ matrix.bits }}-bit drivers Chocolatey lacks
         run: python adodbapi/.github/workflows/install-adodbapi-drivers.py ${{ matrix.bits }}
 
@@ -134,13 +175,30 @@ jobs:
         run: |
           $drivers = Get-OdbcDriver -Platform ${{ matrix.odbc-platform }}
           $drivers | Sort-Object Name | Format-Table Name, Platform -AutoSize
-          $mysql = ($drivers | Where-Object Name -like "MySQL ODBC * Unicode Driver" | Select-Object -First 1).Name
+          $mysql = ($drivers | Where-Object Name -like "MariaDB ODBC * Driver" | Select-Object -First 1).Name
           $pg = ($drivers | Where-Object Name -like "PostgreSQL Unicode*" | Select-Object -First 1).Name
-          if (-not $mysql) { throw "MySQL ODBC driver not found" }
+          if (-not $mysql) { throw "MariaDB ODBC driver not found" }
           if (-not $pg) { throw "PostgreSQL ODBC driver not found" }
+          $mssql = ($drivers | Where-Object Name -like "ODBC Driver * for SQL Server" | Sort-Object Name -Descending | Select-Object -First 1).Name
+          if (-not $mssql) { throw "SQL Server ODBC driver not found" }
           "ADODBAPI_MYSQL_DRIVER=$mysql" >> $env:GITHUB_ENV
           "ADODBAPI_PG_DRIVER=$pg" >> $env:GITHUB_ENV
-          "Using MySQL driver: $mysql; PostgreSQL driver: $pg"
+          "ADODBAPI_MSSQL_ODBC_DRIVER=$mssql" >> $env:GITHUB_ENV
+          "Using MariaDB driver: $mysql; PostgreSQL driver: $pg; SQL Server ODBC driver: $mssql"
+
+      # After the driver installer above, which runs on the runner's own Python.
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        if: matrix.cpython
+        with:
+          python-version: ${{ matrix.cpython }}
+          architecture: ${{ matrix.architecture }}
+
+      - name: Install pythonnet
+        if: matrix.cpython
+        run: |
+          python -m pip install --disable-pip-version-check "pythonnet==3.2.1"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -c "import sys, struct, clr, System; print(sys.version, struct.calcsize('P') * 8, 'bit'); print(System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription)"
 
       # ---------- Test databases and logins ----------
       - name: Create SQL Server database and login
@@ -164,17 +222,188 @@ jobs:
       # ---------- Tests ----------
       - name: adodbapi unit tests, all engines
         working-directory: adodbapi/test
-        run: ${{ matrix.ipy }} adodbapitest.py --all --strict
+        run: ${{ matrix.py }} adodbapitest.py --all --strict
+
+      - name: adodbapi unit tests, Access and SQL Server through ODBC drivers
+        if: ${{ !cancelled() && steps.servers_ready.outcome == 'success' }}
+        working-directory: adodbapi/test
+        run: ${{ matrix.py }} adodbapitest.py --all --odbc --strict
 
       - name: adodbapi unit tests from a temporary package copy (Access only)
         if: ${{ !cancelled() && steps.servers_ready.outcome == 'success' }}
         working-directory: adodbapi/test
-        run: ${{ matrix.ipy }} adodbapitest.py --package --nomssql --strict
+        run: ${{ matrix.py }} adodbapitest.py --package --nomssql --strict
 
       - name: DB-API 2.0 compliance tests (SQL Server)
         if: ${{ !cancelled() && steps.servers_ready.outcome == 'success' }}
         working-directory: adodbapi/test
-        run: ${{ matrix.ipy }} test_adodbapi_dbapi20.py
+        run: ${{ matrix.py }} test_adodbapi_dbapi20.py
+
+  # EXPERIMENT (pythonnet branch): adodbapi on Linux and .NET 8, from CPython through
+  # pythonnet (CoreCLR) and from IronPython's net6.0 build. Linux has no OLE DB and no Access,
+  # so this tests SQL Server, MariaDB and PostgreSQL through unixODBC and each engine's
+  # Linux ODBC driver.
+  linux:
+    name: Linux, ${{ matrix.interpreter }}, ODBC
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - interpreter: CPython 3.14 + pythonnet
+            cpython: "3.14"
+          - interpreter: IronPython 3.4.2
+            ironpython: true
+    env:
+      ADODBAPI_MYSQL_USER: adotest
+      ADODBAPI_MYSQL_PASSWORD: "12345678"
+      MSSQL_SA_PASSWORD: Sa-Passw0rd-ci # throwaway, for the container below
+      PYTHONNET_RUNTIME: coreclr
+      PYTHONNET_VERSION: "3.2.1"
+      ODBC_NUPKG_URL: https://www.nuget.org/api/v2/package/System.Data.Odbc/8.0.1
+      ODBC_NUPKG_SHA256: 2e6aa8912cbd0f54830c589ecec38aca14f8eef1f001b46a557ebc025a7fbb09
+      IRONPYTHON_ZIP_URL: https://github.com/IronLanguages/ironpython3/releases/download/v3.4.2/IronPython.3.4.2.zip
+      IRONPYTHON_ZIP_SHA256: b12b9d336819f08132338747c53ad4741010044fa56262399a279544be50d285
+    services:
+      mssql:
+        image: mcr.microsoft.com/mssql/server:2022-latest
+        env:
+          ACCEPT_EULA: "Y" # accepts the SQL Server (Developer) EULA for this CI container
+          MSSQL_SA_PASSWORD: Sa-Passw0rd-ci
+        ports: ["1433:1433"]
+        options: >-
+          --health-cmd "/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P Sa-Passw0rd-ci -C -b -Q 'SELECT 1'"
+          --health-interval 10s --health-timeout 10s --health-retries 20
+      mariadb:
+        image: mariadb:11.4
+        env:
+          MARIADB_ROOT_PASSWORD: root-ci
+          MARIADB_DATABASE: adodbapitest
+          MARIADB_USER: adotest
+          MARIADB_PASSWORD: "12345678"
+        ports: ["3306:3306"]
+        options: >-
+          --health-cmd "healthcheck.sh --connect --innodb_initialized"
+          --health-interval 10s --health-timeout 5s --health-retries 10
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: adotestuser
+          POSTGRES_PASSWORD: "12345678"
+          POSTGRES_DB: adotest
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s --health-timeout 5s --health-retries 10
+
+    steps:
+      # The tests find the package in the folder above the repository, so it must be named adodbapi.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: adodbapi
+
+      # ---------- The interpreter: $PY runs the tests ----------
+      - name: Show the .NET runtimes on the runner
+        run: dotnet --list-runtimes
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        if: matrix.cpython
+        with:
+          python-version: ${{ matrix.cpython }}
+
+      # pythonnet reads PYTHONNET_CORECLR_RUNTIME_CONFIG; roll forward to whatever .NET is newest.
+      - name: Install pythonnet and point it at .NET (CoreCLR)
+        if: matrix.cpython
+        run: |
+          python -m pip install --disable-pip-version-check "pythonnet==$PYTHONNET_VERSION"
+          cfg="$RUNNER_TEMP/pythonnet.runtimeconfig.json"
+          cat > "$cfg" <<'EOF'
+          {"runtimeOptions": {"tfm": "net8.0", "rollForward": "LatestMajor",
+            "framework": {"name": "Microsoft.NETCore.App", "version": "8.0.0"}}}
+          EOF
+          echo "PYTHONNET_CORECLR_RUNTIME_CONFIG=$cfg" >> "$GITHUB_ENV"
+          echo "PY=python" >> "$GITHUB_ENV"
+
+      # The release zip's net6.0 build (the .deb runs on Mono instead). It targets .NET 6,
+      # which the runner lacks, so let it roll forward to the newest major version.
+      - name: Install IronPython 3.4.2 (net6.0 build, on .NET 8)
+        if: matrix.ironpython
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -sSfL -o ironpython.zip "$IRONPYTHON_ZIP_URL"
+          echo "$IRONPYTHON_ZIP_SHA256  ironpython.zip" | sha256sum -c -
+          unzip -q ironpython.zip -d ironpython
+          mkdir -p bin
+          printf '#!/bin/sh\nexec dotnet "%s/ironpython/net6.0/ipy.dll" "$@"\n' "$RUNNER_TEMP" > bin/ipy
+          chmod +x bin/ipy
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+          echo "DOTNET_ROLL_FORWARD=Major" >> "$GITHUB_ENV"
+          echo "PY=ipy" >> "$GITHUB_ENV"
+
+      - name: Show the interpreter
+        run: $PY -c "import sys; print(sys.version); print(sys.implementation.name)"
+
+      # .NET (Core) has no System.Data.Odbc built in: take the Linux build from its NuGet package.
+      - name: Get System.Data.Odbc.dll
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -sSfL -o odbc.nupkg "$ODBC_NUPKG_URL"
+          echo "$ODBC_NUPKG_SHA256  odbc.nupkg" | sha256sum -c -
+          unzip -q odbc.nupkg -d odbc
+          dll="$RUNNER_TEMP/odbc/runtimes/linux/lib/net8.0/System.Data.Odbc.dll"
+          test -f "$dll"
+          echo "ADODBAPI_ODBC_ASSEMBLY=$dll" >> "$GITHUB_ENV"
+
+      # ---------- ODBC drivers ----------
+      - name: Install unixODBC and the ODBC drivers
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q unixodbc odbc-postgresql odbc-mariadb
+          if ! odbcinst -q -d | grep -q "for SQL Server"; then
+            curl -sSfL -o "$RUNNER_TEMP/ms.deb" https://packages.microsoft.com/config/ubuntu/24.04/packages-microsoft-prod.deb
+            sudo dpkg -i "$RUNNER_TEMP/ms.deb"
+            sudo apt-get update -q
+            sudo ACCEPT_EULA=Y apt-get install -y -q msodbcsql18
+          fi
+
+      - name: Find installed ODBC driver names
+        run: |
+          odbcinst -q -d
+          mysql=$(odbcinst -q -d | tr -d '[]' | grep -E -m1 '^(MariaDB|MySQL).*Unicode' || odbcinst -q -d | tr -d '[]' | grep -E -m1 '^(MariaDB|MySQL)')
+          pg=$(odbcinst -q -d | tr -d '[]' | grep -E -m1 '^PostgreSQL Unicode')
+          mssql=$(odbcinst -q -d | tr -d '[]' | grep -E '^ODBC Driver [0-9]+ for SQL Server' | sort -r | head -1)
+          test -n "$mysql" || { echo "::error::MariaDB/MySQL ODBC driver not found"; exit 1; }
+          test -n "$pg" || { echo "::error::PostgreSQL ODBC driver not found"; exit 1; }
+          test -n "$mssql" || { echo "::error::SQL Server ODBC driver not found"; exit 1; }
+          echo "ADODBAPI_MYSQL_DRIVER=$mysql" >> "$GITHUB_ENV"
+          echo "ADODBAPI_PG_DRIVER=$pg" >> "$GITHUB_ENV"
+          echo "ADODBAPI_MSSQL_ODBC_DRIVER=$mssql" >> "$GITHUB_ENV"
+          echo "Using MariaDB driver: $mysql; PostgreSQL driver: $pg; SQL Server ODBC driver: $mssql"
+          dpkg-query -W odbc-mariadb unixodbc msodbcsql18 odbc-postgresql || true
+
+      # ---------- Test databases and logins ----------
+      # MariaDB and PostgreSQL create theirs from the container settings above.
+      - name: Create SQL Server database and login
+        id: servers_ready
+        run: |
+          sqlcmd() { docker exec ${{ job.services.mssql.id }} /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P "$MSSQL_SA_PASSWORD" -C -b "$@"; }
+          sqlcmd -Q "CREATE DATABASE $ADODBAPI_MSSQL_DATABASE; CREATE LOGIN $ADODBAPI_MSSQL_USER WITH PASSWORD = '$ADODBAPI_MSSQL_PASSWORD', CHECK_POLICY = OFF;"
+          sqlcmd -d "$ADODBAPI_MSSQL_DATABASE" -Q "CREATE USER $ADODBAPI_MSSQL_USER FOR LOGIN $ADODBAPI_MSSQL_USER; ALTER ROLE db_owner ADD MEMBER $ADODBAPI_MSSQL_USER;"
+
+      # ---------- Tests ----------
+      - name: Show Python, .NET and adodbapi
+        working-directory: adodbapi/..
+        run: $PY -c "import sys, adodbapi, System; print(sys.version); print(System.Environment.Version); print(adodbapi.version)"
+
+      - name: adodbapi unit tests, SQL Server, MariaDB and PostgreSQL through ODBC
+        working-directory: adodbapi/test
+        run: $PY adodbapitest.py --nojet --mssql --mysql --pg --odbc --strict
+
+      - name: DB-API 2.0 compliance tests (SQL Server through ODBC)
+        if: ${{ !cancelled() && steps.servers_ready.outcome == 'success' }}
+        working-directory: adodbapi/test
+        run: $PY test_adodbapi_dbapi20.py --odbc
 
   build:
     name: Build sdist

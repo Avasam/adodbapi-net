@@ -8,6 +8,7 @@ Copyright (C) 2002 Henrik Ekelund, version 2.1 by Vernon Cole
 import datetime
 import decimal
 import numbers
+import re
 import sys
 import time
 
@@ -19,7 +20,7 @@ verbose = False  # debugging flag
 onIronPython = True  # this package runs only on IronPython (checked in __init__.py)
 # we need type definitions for odd data we may need to convert
 # noinspection PyUnresolvedReferences
-from System import DateTime, DBNull
+from System import DateTime, DateTimeOffset, DBNull, TimeSpan
 
 NullTypes = (type(None), DBNull)
 
@@ -229,7 +230,7 @@ class TimeConverter(object):  # this is a generic time converter skeleton
         try:  # most likely, a datetime.datetime
             s = obj.isoformat(" ")
             if isinstance(obj, datetime.datetime) and obj.microsecond:
-                # Providers reject six decimal places, and ADO keeps only milliseconds.
+                # providers reject six decimal places
                 s = obj.replace(microsecond=0).isoformat(" ") + ".%03d" % (
                     obj.microsecond // 1000
                 )
@@ -258,7 +259,9 @@ class pythonDateTimeConverter(TimeConverter):  # standard since Python 2.3
             new = datetime.datetime.combine(datetime.datetime.fromordinal(odn), tim)
             return new
             # return comDate.replace(tzinfo=None) # make non aware
-        elif isinstance(comDate, DateTime):  # IronPython clr Date/Time: convert directly
+        elif isinstance(comDate, DateTime):
+            # .NET DateTime: convert directly, keeping its 100 ns ticks as microseconds
+            # (a COM date keeps only milliseconds; SourceForge bug #21)
             return datetime.datetime(
                 comDate.Year,
                 comDate.Month,
@@ -266,7 +269,7 @@ class pythonDateTimeConverter(TimeConverter):  # standard since Python 2.3
                 comDate.Hour,
                 comDate.Minute,
                 comDate.Second,
-                comDate.Millisecond * 1000,
+                int(comDate.Ticks % 10000000) // 10,
             )
         else:
             fComDate = float(comDate)  # ComDate is number of days since 1899-12-31
@@ -365,7 +368,14 @@ adoStringTypes = (
     adc.adWChar,
 )
 adoBinaryTypes = (adc.adBinary, adc.adLongVarBinary, adc.adVarBinary)
-adoDateTimeTypes = (adc.adDBTime, adc.adDBTimeStamp, adc.adDate, adc.adDBDate)
+adoDateTimeTypes = (
+    adc.adDBTime,
+    adc.adDBTimeStamp,
+    adc.adDate,
+    adc.adDBDate,
+    adc.adDBTime2,
+    adc.adDBTimeStampOffset,
+)
 adoRemainingTypes = (
     adc.adEmpty,
     adc.adIDispatch,
@@ -446,7 +456,86 @@ def pyTypeToADOType(d):
 # functions to convert database values to Python objects
 # ------------------------------------------------------------------------
 # variant type : function converting variant to Python value
+_TICKS_PER_DAY = 864000000000  # .NET ticks (100 ns)
+# SQL Server's time and datetimeoffset as the OLE DB provider gives them in a VARIANT (text)
+_TIME_TEXT = re.compile(r"\s*(\d{1,2}):(\d{2}):(\d{2})(?:\.(\d{1,7}))?\s*$")
+_OFFSET_TEXT = re.compile(
+    r"\s*(\d{4})-(\d{2})-(\d{2})[ T](\d{1,2}):(\d{2}):(\d{2})(?:\.(\d{1,7}))?"
+    r"\s*(?:([+-])(\d{2}):(\d{2})|Z)\s*$"
+)
+
+
+def _microseconds(fraction):
+    """Microseconds from the digits after the decimal point (up to 7: 100 ns)."""
+    return int((fraction or "").ljust(6, "0")[:6])
+
+
+def _timespan_to_python(ts):
+    """A .NET TimeSpan: datetime.time for a time of day (0 <= ts < 24 h), else datetime.timedelta
+    (MySQL's TIME holds durations from -838 to 838 hours)."""
+    ticks = int(ts.Ticks)
+    if 0 <= ticks < _TICKS_PER_DAY:
+        seconds, rest = divmod(ticks, 10000000)
+        minutes, second = divmod(seconds, 60)
+        hour, minute = divmod(minutes, 60)
+        return datetime.time(hour, minute, second, rest // 10)
+    sign = -1 if ticks < 0 else 1
+    return datetime.timedelta(microseconds=sign * (abs(ticks) // 10))
+
+
+def _datetimeoffset_to_python(dto):
+    """A .NET DateTimeOffset: an aware datetime with the same clock time and offset."""
+    d = dto.DateTime
+    offset = datetime.timedelta(minutes=int(round(dto.Offset.TotalMinutes)))
+    return datetime.datetime(
+        d.Year, d.Month, d.Day, d.Hour, d.Minute, d.Second,
+        int(d.Ticks % 10000000) // 10,
+        datetime.timezone(offset),
+    )
+
+
+def _text_to_python(text):
+    """SQL Server time or datetimeoffset text: datetime.time or an aware datetime, else None."""
+    m = _TIME_TEXT.match(text)
+    if m:
+        hour, minute, second = int(m.group(1)), int(m.group(2)), int(m.group(3))
+        if hour < 24:
+            return datetime.time(hour, minute, second, _microseconds(m.group(4)))
+        return None
+    m = _OFFSET_TEXT.match(text)
+    if m:
+        offset = datetime.timedelta(0)
+        if m.group(8):
+            offset = datetime.timedelta(hours=int(m.group(9)), minutes=int(m.group(10)))
+            if m.group(8) == "-":
+                offset = -offset
+        return datetime.datetime(
+            *[int(g) for g in m.groups()[:6]],
+            _microseconds(m.group(7)),
+            datetime.timezone(offset),
+        )
+    return None
+
+
+def convertTimeValue(v):
+    """Convert the date and time values that are not COM dates: a .NET TimeSpan
+    (time columns) or DateTimeOffset, or SQL Server time or datetimeoffset text.
+    Returns None for any other value."""
+    if isinstance(v, TimeSpan):
+        return _timespan_to_python(v)
+    if isinstance(v, DateTimeOffset):
+        return _datetimeoffset_to_python(v)
+    if isinstance(v, str):
+        return _text_to_python(v)
+    return None
+
+
 def variantConvertDate(v):
+    converted = convertTimeValue(v)
+    if converted is not None:
+        return converted
+    if isinstance(v, str):  # text that is not a time: return it unchanged
+        return v
     from . import dateconverter  # this function only called when adodbapi is running
 
     return dateconverter.DateObjectFromCOMDate(v)
@@ -506,6 +595,8 @@ def identity(x):
 def cvtUnusual(variant):
     if verbose > 1:
         sys.stderr.write("Conversion called for Unusual data=%s\n" % repr(variant))
+    if isinstance(variant, (TimeSpan, DateTimeOffset)):
+        return convertTimeValue(variant)
     if isinstance(variant, DateTime):  # COMdate or System.Date
         from .adodbapi import (  # this will only be called when adodbapi is in use, and very rarely
             dateconverter,
@@ -513,6 +604,14 @@ def cvtUnusual(variant):
 
         return dateconverter.DateObjectFromCOMDate(variant)
     return variant  # cannot find conversion function -- just give the data to the user
+
+
+def cvtGuid(variant):
+    """A GUID as ADO returned it: a string like '{71A4F49E-39F3-42B1-A41E-48FF154996E6}'."""
+    try:
+        return variant.ToString("B").upper()  # a .NET System.Guid
+    except (AttributeError, TypeError):
+        return str(variant)
 
 
 def convert_to_python(variant, func):  # convert DB value into Python value
@@ -555,6 +654,8 @@ variantConversions = MultiMap(
         adoRemainingTypes: cvtUnusual,
     }
 )
+# adoRemainingTypes also lists adGUID; set it separately, since dict order is not guaranteed in IronPython
+variantConversions[adc.adGUID] = cvtGuid
 
 # # # # # classes to emulate the result of cursor.fetchxxx() as a sequence of sequences # # # # #
 # how my low level records are laid out: IronPython returns a two-dimensional array

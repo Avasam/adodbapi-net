@@ -1104,6 +1104,119 @@ class TestADOwithSQLServer(CommonDBTests):
         self.assertIn("sp_NoSuchProcedureForTesting", str(cm.exception))
         self.assertNotIn("You must supply", str(cm.exception))
 
+    def testDatetime2FullPrecision(self):
+        # SourceForge bugs #17 and #21: microseconds survive a datetime2(7) round trip
+        value = datetime.datetime(2014, 7, 10, 12, 34, 56, 789123)
+        crsr = self.conn.cursor()
+        crsr.execute("CREATE TABLE #dt2 (d datetime2(7))")
+        crsr.execute("INSERT INTO #dt2 VALUES (?)", [value])
+        crsr.execute("SELECT d FROM #dt2")
+        got = crsr.fetchone()[0]
+        if "--odbc" in sys.argv:  # the SQL Server ODBC driver keeps milliseconds
+            self.assertEqual(got, value.replace(microsecond=789000))
+        else:
+            self.assertEqual(got, value)
+        crsr.execute("SELECT CAST('2014-08-23 10:11:12.1234567' AS datetime2(7))")
+        self.assertEqual(crsr.fetchone()[0], datetime.datetime(2014, 8, 23, 10, 11, 12, 123456))
+
+    def helpReadTimeColumn(self, crsr, sql):
+        """Run sql, which reads a time or datetimeoffset column, and return the value.
+        System.Data.Odbc cannot read those types: there it must raise NotSupportedError."""
+        if "--odbc" in sys.argv:
+            with self.assertRaises(api.NotSupportedError) as cm:
+                crsr.execute(sql)
+            self.assertIn("CAST", str(cm.exception))
+            return None
+        crsr.execute(sql)
+        return crsr.fetchone()[0]
+
+    def testTimeColumn(self):
+        # pywin32 issue 1669: SQL Server's time type, read and written
+        crsr = self.conn.cursor()
+        crsr.execute("CREATE TABLE #tm (n int, t time(7))")
+        values = [
+            datetime.time(12, 34, 56),
+            datetime.time(1, 2, 3, 456789),
+            datetime.time(0, 0, 0),
+            datetime.time(23, 59, 59, 999999),
+        ]
+        for n, value in enumerate(values):
+            crsr.execute("INSERT INTO #tm VALUES (?, ?)", [n, value])
+        crsr.execute("SELECT CAST(t AS varchar(20)) FROM #tm ORDER BY n")
+        self.assertEqual(
+            [row[0] for row in crsr.fetchall()],
+            ["12:34:56.0000000", "01:02:03.4567890", "00:00:00.0000000", "23:59:59.9999990"],
+        )
+        for n, value in enumerate(values):
+            got = self.helpReadTimeColumn(crsr, "SELECT t FROM #tm WHERE n = %d" % n)
+            if got is not None:
+                self.assertEqual(got, value, "got %r, description %r" % (got, crsr.description))
+                self.assertEqual(crsr.description[0][1], adodbapi.DATETIME)
+        got = self.helpReadTimeColumn(crsr, "SELECT CAST('10:11:12.1234567' AS time(7))")
+        if got is not None:
+            self.assertEqual(got, datetime.time(10, 11, 12, 123456))
+        got = self.helpReadTimeColumn(crsr, "SELECT CAST('10:11:12' AS time(0))")
+        if got is not None:
+            self.assertEqual(got, datetime.time(10, 11, 12))
+
+    def testTimeParameterInWhere(self):
+        crsr = self.conn.cursor()
+        crsr.execute("CREATE TABLE #tmw (n int, t time(0))")
+        crsr.execute("INSERT INTO #tmw VALUES (1, '08:30:00'), (2, '17:45:00')")
+        crsr.execute("SELECT n FROM #tmw WHERE t > ?", [datetime.time(12, 0)])
+        self.assertEqual([row[0] for row in crsr.fetchall()], [2])
+
+    def testDatetimeoffsetColumn(self):
+        # pywin32 issue 1669: SQL Server's datetimeoffset keeps the UTC offset
+        plus = datetime.timezone(datetime.timedelta(hours=5, minutes=30))
+        minus = datetime.timezone(-datetime.timedelta(hours=7))
+        values = [
+            datetime.datetime(2024, 2, 29, 12, 34, 56, 789123, plus),
+            datetime.datetime(2001, 1, 1, 0, 0, 0, 0, minus),
+            datetime.datetime(2020, 6, 1, 8, 0, 0, 0, datetime.timezone.utc),
+        ]
+        crsr = self.conn.cursor()
+        crsr.execute("CREATE TABLE #dto (n int, d datetimeoffset(7))")
+        for n, value in enumerate(values):
+            crsr.execute("INSERT INTO #dto VALUES (?, ?)", [n, value])
+        crsr.execute("SELECT CAST(d AS varchar(40)) FROM #dto ORDER BY n")
+        self.assertEqual(
+            [row[0] for row in crsr.fetchall()],
+            [
+                "2024-02-29 12:34:56.7891230 +05:30",
+                "2001-01-01 00:00:00.0000000 -07:00",
+                "2020-06-01 08:00:00.0000000 +00:00",
+            ],
+        )
+        for n, value in enumerate(values):
+            got = self.helpReadTimeColumn(crsr, "SELECT d FROM #dto WHERE n = %d" % n)
+            if got is not None:
+                self.assertEqual(got, value, "got %r, description %r" % (got, crsr.description))
+                self.assertEqual(got.utcoffset(), value.utcoffset())
+                self.assertEqual(crsr.description[0][1], adodbapi.DATETIME)
+
+    def testAwareDatetimeIntoDatetime2(self):
+        # An aware datetime goes as text with its offset; datetime2 keeps the clock time.
+        value = datetime.datetime(
+            2024, 2, 29, 12, 34, 56, 0, datetime.timezone(datetime.timedelta(hours=-5))
+        )
+        crsr = self.conn.cursor()
+        crsr.execute("CREATE TABLE #adt (d2 datetime2(0))")
+        crsr.execute("INSERT INTO #adt VALUES (?)", [value])
+        crsr.execute("SELECT d2 FROM #adt")
+        self.assertEqual(crsr.fetchone()[0], value.replace(tzinfo=None))
+
+    def testDateColumn(self):
+        # A date column is read as a datetime at midnight, as ADO did.
+        crsr = self.conn.cursor()
+        crsr.execute("SELECT CAST('2024-02-29' AS date)")
+        self.assertEqual(crsr.fetchone()[0], datetime.datetime(2024, 2, 29))
+        self.assertEqual(crsr.description[0][1], adodbapi.DATETIME)
+        crsr.execute("CREATE TABLE #dd (d date)")
+        crsr.execute("INSERT INTO #dd VALUES (?)", [datetime.date(1999, 12, 31)])
+        crsr.execute("SELECT CAST(d AS varchar(10)) FROM #dd")
+        self.assertEqual(crsr.fetchone()[0], "1999-12-31")
+
     def testDatetime2Milliseconds(self):
         # SourceForge bug #17: milliseconds are kept exactly in a datetime2(3) column
         value = datetime.datetime(2014, 7, 10, 12, 34, 56, 789000)
@@ -1536,6 +1649,94 @@ class TestPythonDateTimeConverter(TimeConverterInterfaceTest):
             f(datetime.datetime(2014, 7, 10, 12, 34, 56, 789123)), "2014-07-10 12:34:56.789"
         )
         self.assertEqual(f(datetime.datetime(2014, 7, 10, 12, 34, 56)), "2014-07-10 12:34:56")
+
+
+    def testDotNetTimeSpan(self):
+        # pywin32 issue 1669: time columns are read as .NET TimeSpan values
+        from System import TimeSpan
+
+        ts = TimeSpan(0, 12, 34, 56).Add(TimeSpan(1234567))
+        self.assertEqual(api.variantConvertDate(ts), datetime.time(12, 34, 56, 123456))
+        self.assertEqual(api.variantConvertDate(TimeSpan(0)), datetime.time(0, 0))
+        # outside one day (MySQL's TIME is a duration): a timedelta
+        self.assertEqual(
+            api.variantConvertDate(TimeSpan(30, 0, 0)), datetime.timedelta(hours=30)
+        )
+        self.assertEqual(
+            api.variantConvertDate(TimeSpan(0, -1, -30, 0)),
+            -datetime.timedelta(hours=1, minutes=30),
+        )
+
+    def testDotNetDateTimeOffset(self):
+        from System import DateTime, DateTimeOffset, TimeSpan
+
+        dto = DateTimeOffset(DateTime(2024, 2, 29, 12, 34, 56).AddTicks(7891234), TimeSpan(5, 30, 0))
+        got = api.variantConvertDate(dto)
+        self.assertEqual(
+            got,
+            datetime.datetime(
+                2024, 2, 29, 12, 34, 56, 789123,
+                datetime.timezone(datetime.timedelta(hours=5, minutes=30)),
+            ),
+        )
+        self.assertEqual(got.utcoffset(), datetime.timedelta(hours=5, minutes=30))
+        self.assertEqual(api.cvtUnusual(dto), got)
+
+    def testSqlServerTimeText(self):
+        # the OLE DB provider gives time and datetimeoffset as text in a VARIANT
+        f = api.variantConvertDate
+        self.assertEqual(f("12:34:56"), datetime.time(12, 34, 56))
+        self.assertEqual(f("01:02:03.4567891"), datetime.time(1, 2, 3, 456789))
+        self.assertEqual(f("23:59:59.9"), datetime.time(23, 59, 59, 900000))
+        self.assertEqual(
+            f("2024-02-29 12:34:56.7891230 +05:30"),
+            datetime.datetime(
+                2024, 2, 29, 12, 34, 56, 789123,
+                datetime.timezone(datetime.timedelta(hours=5, minutes=30)),
+            ),
+        )
+        self.assertEqual(
+            f("2001-01-01 00:00:00 -07:00").utcoffset(), -datetime.timedelta(hours=7)
+        )
+        self.assertEqual(
+            f("2020-06-01T08:00:00Z"),
+            datetime.datetime(2020, 6, 1, 8, 0, tzinfo=datetime.timezone.utc),
+        )
+        # other text is returned unchanged
+        for text in ("spam", "25:00:00", "2024-02-29 12:34:56"):
+            self.assertEqual(f(text), text)
+
+    def testOleDbVariantColumnType(self):
+        from adodbapi import ado_consts as adc
+        from adodbapi.adodbapi import _oledb_variant_type
+
+        self.assertEqual(_oledb_variant_type(16, 7), adc.adDBTime2)
+        self.assertEqual(_oledb_variant_type(8, 0), adc.adDBTime2)
+        self.assertEqual(_oledb_variant_type(34, 7), adc.adDBTimeStampOffset)
+        self.assertEqual(_oledb_variant_type(26, 0), adc.adDBTimeStampOffset)
+        for precision, scale in ((255, 255), (None, None), (0, 0), (20, 3)):
+            self.assertEqual(_oledb_variant_type(precision, scale), adc.adVariant)
+        self.assertIn(adc.adDBTime2, api.adoDateTimeTypes)
+        self.assertIn(adc.adDBTimeStampOffset, api.adoDateTimeTypes)
+
+    def testTimeParameterValue(self):
+        from System import TimeSpan
+        from adodbapi import ado_consts as adc
+        from adodbapi.adodbapi import _to_dotnet
+
+        net, adotype, _, _ = _to_dotnet(datetime.time(12, 34, 56), adc.adDate)
+        self.assertEqual((net, adotype), (TimeSpan(12, 34, 56), adc.adDBTime))
+        net, adotype, _, _ = _to_dotnet(datetime.time(1, 2, 3, 456789), adc.adDate)
+        self.assertEqual((net, adotype), ("01:02:03.456789", adc.adVarWChar))
+
+    def testDotNetDateTimeKeepsMicroseconds(self):
+        # SourceForge bug #21: a .NET DateTime is read with its full precision
+        from System import DateTime
+
+        net = DateTime(2014, 8, 23, 10, 11, 12).AddTicks(1234567)
+        self.assertEqual(
+            self.tc.DateObjectFromCOMDate(net), datetime.datetime(2014, 8, 23, 10, 11, 12, 123456)
+        )
 
 
 suites = [unittest.defaultTestLoader.loadTestsFromTestCase(TestPythonDateTimeConverter)]

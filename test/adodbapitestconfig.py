@@ -31,6 +31,7 @@ if "--help" in sys.argv:
     --nojet - do not test against an ACCESS database file
     --mssql - test against Microsoft SQL server (the default when the server is SQL Server LocalDB and it is installed)
     --nomssql - do not test against Microsoft SQL server
+    --odbc - use ODBC drivers (System.Data.Odbc) for the ACCESS and MS-SQL tests
     --pg - test against PostgreSQL
     --mysql - test against MariaDB
     --strict - fail (exit 1) if a requested database engine cannot be connected
@@ -150,6 +151,16 @@ if doAccessTest:
 
     # ;Mode=ReadWrite;Persist Security Info=False;Jet OLEDB:Bypass UserInfo Validation=True"
     connStrAccess = "Provider=%(provider)s;Data Source=%(mdb)s"
+    if "--odbc" in sys.argv:
+        # ExtendedAnsiSQL=1 lets the ODBC driver accept SQL-92 DDL, as OLE DB does
+        c.pop("macro_is64bit", None)
+        c.pop("provider", None)
+        c["macro_is64bit"] = [
+            "driver",
+            "Microsoft Access Driver (*.mdb, *.accdb)",  # 64 bit driver (ACE)
+            "Microsoft Access Driver (*.mdb)",  # 32 bit driver (Jet)
+        ]
+        connStrAccess = "Driver={%(driver)s};Dbq=%(mdb)s;ExtendedAnsiSQL=1"
     print("    ...Testing ACCESS connection to {} file...".format(c["mdb"]))
     doAccessTest, connStrAccess, dbAccessconnect = tryconnection.try_connection(
         verbose, connStrAccess, 10, **c
@@ -172,6 +183,14 @@ if doSqlServerTest:
         except adodbapi.Error as e:
             print("    ...could not prepare LocalDB:", e.args[0])
     connStr = "Provider=%(provider)s; Initial Catalog=%(database)s; Data Source=%(host)s; %(security)s;"
+    if "--odbc" in sys.argv:
+        c["driver"] = env("MSSQL_ODBC_DRIVER", "ODBC Driver 17 for SQL Server")
+        del c["macro_auto_security"]
+        connStr = "Driver={%(driver)s};Server=%(host)s;Database=%(database)s;TrustServerCertificate=yes;"
+        if c["user"]:
+            connStr += "Uid=%(user)s;Pwd=%(password)s;"
+        else:
+            connStr += "Trusted_Connection=yes;"
     print("    ...Testing MS-SQL login to {}...".format(c["host"]))
     (
         doSqlServerTest,

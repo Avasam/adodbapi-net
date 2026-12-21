@@ -91,6 +91,10 @@ adCurrency = 0x6
 adDBDate = 0x85
 adDBTime = 0x86
 adDBTimeStamp = 0x87
+# Not in ADO's DataTypeEnum: the OLE DB types of SQL Server's time and datetimeoffset
+# (DBTYPE_DBTIME2, DBTYPE_DBTIMESTAMPOFFSET), which ADO.NET's OLE DB provider reads as VARIANT.
+adDBTime2 = 0x91
+adDBTimeStampOffset = 0x92
 adDate = 0x7
 adDecimal = 0xE
 adDouble = 0x5
@@ -133,6 +137,8 @@ adTypeNames = {
     adDBDate: "adDBDate",
     adDBTime: "adDBTime",
     adDBTimeStamp: "adDBTimeStamp",
+    adDBTime2: "adDBTime2",
+    adDBTimeStampOffset: "adDBTimeStampOffset",
     adDate: "adDate",
     adDecimal: "adDecimal",
     adDouble: "adDouble",

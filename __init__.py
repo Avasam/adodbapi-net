@@ -3,17 +3,21 @@
 Copyright (C) 2002 Henrik Ekelund, version 2.1 by Vernon Cole
 * http://sourceforge.net/projects/adodbapi
 
-This package runs only on IronPython 3.
-On CPython, use the adodbapi that is included in pywin32.
+adodbapi-net runs on IronPython 3, and on CPython through pythonnet.
+(pywin32 includes a different adodbapi, using ADO through COM.)
 """
 
 import sys
 
 if getattr(getattr(sys, "implementation", None), "name", "") != "ironpython":
-    raise ImportError(
-        "This release of adodbapi (2.6.x, from PyPI) runs only on IronPython 3.\n"
-        "On CPython, adodbapi is included in pywin32:  pip install pywin32"
-    )
+    # CPython: reach .NET through pythonnet's clr module
+    try:
+        import clr  # noqa: F401  (pythonnet; must load before any "from System import")
+    except ImportError:
+        raise ImportError(
+            "On CPython, adodbapi-net needs pythonnet:  pip install pythonnet\n"
+            "(or use the adodbapi that is included in pywin32)"
+        )
 
 import time
 
