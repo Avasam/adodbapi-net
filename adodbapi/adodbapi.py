@@ -98,14 +98,18 @@ class _DataProvider(object):
     """The ADO.NET classes used for one kind of connection string, and how its column
     type codes map to ADO type codes (which adodbapi uses for conversions and type objects)."""
 
-    def __init__(self, name, connection, command, parameter, builder, type_enum, to_ado):
+    def __init__(
+        self, name, connection, command, parameter, builder, type_enum, to_ado
+    ):
         self.name = name
         self.Connection = connection
         self.Command = command
         self.Parameter = parameter
         self.CommandBuilder = builder
         self.type_enum = type_enum
-        self._to_ado = to_ado  # {provider type code: ADO type code}, or None for identity
+        self._to_ado = (
+            to_ado  # {provider type code: ADO type code}, or None for identity
+        )
         self._from_ado = {}
         if to_ado:
             for code, ado in to_ado.items():
@@ -177,7 +181,11 @@ if _oledb_classes is None and _odbc_classes is None:
     )
 
 # OleDbType values are the ADO DataTypeEnum values, so no mapping is needed.
-_OLEDB = None if _oledb_classes is None else _DataProvider("OleDb", *(_oledb_classes + [None]))
+_OLEDB = (
+    None
+    if _oledb_classes is None
+    else _DataProvider("OleDb", *(_oledb_classes + [None]))
+)
 
 
 def _odbc_type_map(OdbcType):
@@ -217,17 +225,17 @@ def _odbc_type_map(OdbcType):
 
 _ODBC = None
 if _odbc_classes is not None:
-    _ODBC = _DataProvider("Odbc", *(_odbc_classes + [_odbc_type_map(_odbc_classes[-1])]))
-    # ADO types that ODBC parameters spell differently from the column types above
-    _ODBC._from_ado.update(
-        {
-            adc.adBSTR: _ODBC._from_ado[adc.adVarWChar],
-            adc.adDate: _ODBC._from_ado[adc.adDBTimeStamp],
-            adc.adEmpty: _ODBC._from_ado[adc.adVarWChar],
-            # SQL_NUMERIC is core ODBC; some drivers (Access) reject SQL_DECIMAL and SQL_BIGINT parameters
-            adc.adDecimal: _ODBC._from_ado[adc.adNumeric],
-        }
+    _ODBC = _DataProvider(
+        "Odbc", *(_odbc_classes + [_odbc_type_map(_odbc_classes[-1])])
     )
+    # ADO types that ODBC parameters spell differently from the column types above
+    _ODBC._from_ado.update({
+        adc.adBSTR: _ODBC._from_ado[adc.adVarWChar],
+        adc.adDate: _ODBC._from_ado[adc.adDBTimeStamp],
+        adc.adEmpty: _ODBC._from_ado[adc.adVarWChar],
+        # SQL_NUMERIC is core ODBC; some drivers (Access) reject SQL_DECIMAL and SQL_BIGINT parameters
+        adc.adDecimal: _ODBC._from_ado[adc.adNumeric],
+    })
 
 _PROVIDER_KEY = re.compile(r"(?i)(^|;)\s*provider\s*=\s*([^;]*);?")
 
@@ -242,9 +250,14 @@ def choose_data_provider(connection_string):
     """
     m = _PROVIDER_KEY.search(connection_string)
     if m is None:
-        provider, string = _ODBC, connection_string  # ADO's default provider was MSDASQL (ODBC)
+        provider, string = (
+            _ODBC,
+            connection_string,
+        )  # ADO's default provider was MSDASQL (ODBC)
     elif m.group(2).strip().upper().startswith("MSDASQL"):
-        stripped = connection_string[: m.start()] + m.group(1) + connection_string[m.end() :]
+        stripped = (
+            connection_string[: m.start()] + m.group(1) + connection_string[m.end() :]
+        )
         provider, string = _ODBC, stripped.strip("; ")
     else:
         if _OLEDB is None:
@@ -312,7 +325,11 @@ def _error_text(exc):
     for e in _provider_errors(exc):
         parts.append(
             "SQLState %s, native error %s: %s"
-            % (getattr(e, "SQLState", "?"), getattr(e, "NativeError", "?"), getattr(e, "Message", ""))
+            % (
+                getattr(e, "SQLState", "?"),
+                getattr(e, "NativeError", "?"),
+                getattr(e, "Message", ""),
+            )
         )
     return "; ".join(parts)
 
@@ -391,7 +408,9 @@ def _to_dotnet(value, adotype):
     if value is None:
         return DBNull.Value, adotype, None, None
 
-    if adotype in api.adoBinaryTypes or isinstance(value, (bytes, bytearray, memoryview)):
+    if adotype in api.adoBinaryTypes or isinstance(
+        value, (bytes, bytearray, memoryview)
+    ):
         return Array[Byte](list(bytes(value))), adc.adVarBinary, None, None
 
     if isinstance(value, StringTypes):
@@ -410,7 +429,9 @@ def _to_dotnet(value, adotype):
             precision = max(digit_count, scale)
         try:
             net = SystemDecimal.Parse(format(value, "f"), CultureInfo.InvariantCulture)
-        except Exception:  # outside the range of a .NET Decimal: let the database convert the digits
+        except (
+            Exception
+        ):  # outside the range of a .NET Decimal: let the database convert the digits
             return format(value, "f"), adc.adVarWChar, None, None
         return net, adc.adDecimal, precision, scale
 
@@ -419,7 +440,12 @@ def _to_dotnet(value, adotype):
         # with a fraction, send the text, which the server converts (SQL Server's time keeps 100 ns).
         if value.microsecond:
             return value.replace(tzinfo=None).isoformat(), adc.adVarWChar, None, None
-        return TimeSpan(value.hour, value.minute, value.second), adc.adDBTime, None, None
+        return (
+            TimeSpan(value.hour, value.minute, value.second),
+            adc.adDBTime,
+            None,
+            None,
+        )
 
     if isinstance(value, datetime.datetime):
         # Build the .NET DateTime directly: a COM date keeps only milliseconds, and SQL
@@ -428,7 +454,12 @@ def _to_dotnet(value, adotype):
             value.year, value.month, value.day, value.hour, value.minute, value.second
         ).AddTicks(value.microsecond * 10)
         if value.microsecond:
-            return net, adc.adDBTimeStamp, None, 7  # scale 7: 100 ns, DateTime's resolution
+            return (
+                net,
+                adc.adDBTimeStamp,
+                None,
+                7,
+            )  # scale 7: 100 ns, DateTime's resolution
         return net, adc.adDate, None, None
 
     if type(value) in dateconverter.types:
@@ -449,7 +480,9 @@ def _to_dotnet(value, adotype):
     return value, adotype, None, None
 
 
-def _make_parameter(provider, name, value, jet=False, decimal_as_text=False, offset_as_text=False):
+def _make_parameter(
+    provider, name, value, jet=False, decimal_as_text=False, offset_as_text=False
+):
     """Create an input parameter for the Python value.
 
     jet: the database is Jet/ACE (Access), which rejects fractional seconds in a
@@ -461,7 +494,11 @@ def _make_parameter(provider, name, value, jet=False, decimal_as_text=False, off
     for datetimeoffset). Neither OLE DB nor ODBC in ADO.NET has a parameter type that keeps
     the offset; otherwise it is dropped and the clock time is sent.
     """
-    if offset_as_text and isinstance(value, datetime.datetime) and value.utcoffset() is not None:
+    if (
+        offset_as_text
+        and isinstance(value, datetime.datetime)
+        and value.utcoffset() is not None
+    ):
         p = provider.Parameter()
         p.ParameterName = name
         p.Direction = ParameterDirection.Input
@@ -485,8 +522,15 @@ def _make_parameter(provider, name, value, jet=False, decimal_as_text=False, off
         net_value = SystemDecimal(net_value)
         adotype, precision, scale = adc.adNumeric, len(str(abs(int(value)))), 0
     if decimal_as_text and adotype in (adc.adDecimal, adc.adNumeric):
-        exact = value if isinstance(value, decimal.Decimal) else decimal.Decimal(int(value))
-        net_value, adotype, precision, scale = format(exact, "f"), adc.adVarWChar, None, None
+        exact = (
+            value if isinstance(value, decimal.Decimal) else decimal.Decimal(int(value))
+        )
+        net_value, adotype, precision, scale = (
+            format(exact, "f"),
+            adc.adVarWChar,
+            None,
+            None,
+        )
     _set_parameter_type(provider, p, adotype)
     if precision is not None:
         p.Precision = min(precision, 255)
@@ -535,7 +579,9 @@ class _ResultSet(object):
     """One result set read completely from an ADO.NET data reader."""
 
     def __init__(self, columns, rows):
-        self.columns = columns  # list of (name, ADO type, size, precision, scale, null_ok)
+        self.columns = (
+            columns  # list of (name, ADO type, size, precision, scale, null_ok)
+        )
         self.rows = rows  # list of tuples of .NET values
         self.position = 0  # next row to fetch
 
@@ -581,7 +627,11 @@ def _describe_columns(reader, provider):
 
             if get("ProviderType") is not None:
                 ado_type = provider.ado_type(get("ProviderType"))
-            size, precision, scale = get("ColumnSize"), get("NumericPrecision"), get("NumericScale")
+            size, precision, scale = (
+                get("ColumnSize"),
+                get("NumericPrecision"),
+                get("NumericScale"),
+            )
             if provider is _OLEDB and ado_type == adc.adVariant:
                 ado_type = _oledb_variant_type(precision, scale)
             allow = get("AllowDBNull")
@@ -646,7 +696,9 @@ class Connection(object):
         return api
 
     def __init__(self):  # now define the instance attributes
-        self.connector = None  # the ADO.NET connection (OleDbConnection or OdbcConnection)
+        self.connector = (
+            None  # the ADO.NET connection (OleDbConnection or OdbcConnection)
+        )
         self.data_provider = None
         self.paramstyle = api.paramstyle
         self.supportsTransactions = False
@@ -655,8 +707,12 @@ class Connection(object):
         self._orphan_cmds = collections.deque()  # commands of cursors dropped unclosed
         self.dbms_name = ""
         self._jet = False  # the database is Jet/ACE (Access)
-        self._decimal_as_text = False  # send exact numbers as text (see _make_parameter)
-        self._offset_as_text = False  # send aware datetimes as text (see _make_parameter)
+        self._decimal_as_text = (
+            False  # send exact numbers as text (see _make_parameter)
+        )
+        self._offset_as_text = (
+            False  # send aware datetimes as text (see _make_parameter)
+        )
         self.dbms_version = ""
         self.errorhandler = None  # use the standard error handler for this instance
         self.transaction_level = 0  # 0 == Not in a transaction, at the top level
@@ -678,7 +734,9 @@ class Connection(object):
         self.timeout = kwargs.get("timeout", 30)
         self.kwargs = kwargs
         _dispose_all(_orphans)
-        self.data_provider, provider_string = choose_data_provider(self.connection_string)
+        self.data_provider, provider_string = choose_data_provider(
+            self.connection_string
+        )
         if verbose:
             print(
                 '%s attempting (%s): "%s"'
@@ -705,7 +763,8 @@ class Connection(object):
                 self.connector = None
                 if attempt == 1:
                     warnings.warn(
-                        "adodbapi: the connection was dead (%s); reconnecting" % e.args[0],
+                        "adodbapi: the connection was dead (%s); reconnecting"
+                        % e.args[0],
                         RuntimeWarning,
                     )
                 else:
@@ -727,7 +786,9 @@ class Connection(object):
             return True
         net = getattr(error, "clsException", error)  # IronPython: the .NET exception
         try:
-            for record in net.Errors:  # OdbcException: SQLSTATE class 08 is a connection error
+            for (
+                record
+            ) in net.Errors:  # OdbcException: SQLSTATE class 08 is a connection error
                 if str(record.SQLState).startswith("08"):
                     return True
         except Exception:
@@ -759,7 +820,9 @@ class Connection(object):
         self._decimal_as_text = self.data_provider is _ODBC and any(
             name in dbms for name in ("mariadb", "mysql")
         )
-        self._offset_as_text = "sql server" in dbms or "sqloledb" in dbms or "msoledbsql" in dbms
+        self._offset_as_text = (
+            "sql server" in dbms or "sqloledb" in dbms or "msoledbsql" in dbms
+        )
 
         self._autocommit = bool(kwargs.get("autocommit", False))
         try:  # find out whether the data source supports transactions
@@ -777,7 +840,9 @@ class Connection(object):
             self._autocommit = True
 
     def _begin_transaction(self):
-        level = _ISOLATION_LEVELS.get(defaultIsolationLevel, IsolationLevel.ReadCommitted)
+        level = _ISOLATION_LEVELS.get(
+            defaultIsolationLevel, IsolationLevel.ReadCommitted
+        )
         self.transaction = self.connector.BeginTransaction(level)
         self.transaction_level = 1
 
@@ -940,7 +1005,9 @@ class Connection(object):
         if self.last_error is None:
             return
         errors = _provider_errors(self.last_error)
-        print("Data provider errors:(%i) %s" % (len(errors), _error_text(self.last_error)))
+        print(
+            "Data provider errors:(%i) %s" % (len(errors), _error_text(self.last_error))
+        )
         for e in errors:
             print("Description: %s" % e.Message)
             print("Source: %s" % e.Source)
@@ -1093,7 +1160,9 @@ class Cursor(object):
         for i, column in enumerate(result_set.columns):
             name, ado_type = column[0], column[1]
             try:
-                self.converters.append(varCon[ado_type])  # conversion function for this column
+                self.converters.append(
+                    varCon[ado_type]
+                )  # conversion function for this column
             except KeyError:
                 self._raiseCursorError(
                     api.InternalError, "Data column of Unknown ADO type=%s" % ado_type
@@ -1170,7 +1239,9 @@ class Cursor(object):
         if cmd is not None and _queue_dropped:
             conn = getattr(self, "connection", None)
             if conn is not None and conn.connector is not None:
-                conn._orphan_cmds.append(cmd)  # released by this connection's next command
+                conn._orphan_cmds.append(
+                    cmd
+                )  # released by this connection's next command
             else:
                 _orphans.append(cmd)
         try:
@@ -1278,7 +1349,9 @@ class Cursor(object):
                     % (
                         p.ParameterName,
                         p.Direction,
-                        adc.adTypeNames.get(ado_type, str(ado_type) + " (unknown type)"),
+                        adc.adTypeNames.get(
+                            ado_type, str(ado_type) + " (unknown type)"
+                        ),
                         p.Value,
                     )
                 )
@@ -1353,13 +1426,20 @@ class Cursor(object):
                         self.connection._offset_as_text,
                     )
                 )
-        if provider is _ODBC:  # ODBC calls a procedure with its escape syntax, one ? per parameter
+        if (
+            provider is _ODBC
+        ):  # ODBC calls a procedure with its escape syntax, one ? per parameter
             has_return = any(
-                p.Direction == ParameterDirection.ReturnValue for p in self.cmd.Parameters
+                p.Direction == ParameterDirection.ReturnValue
+                for p in self.cmd.Parameters
             )
             count = self.cmd.Parameters.Count - (1 if has_return else 0)
-            call = "%s(%s)" % (procname, ", ".join(["?"] * count)) if count else procname
-            self.cmd.CommandText = ("{? = call %s}" if has_return else "{call %s}") % call
+            call = (
+                "%s(%s)" % (procname, ", ".join(["?"] * count)) if count else procname
+            )
+            self.cmd.CommandText = (
+                "{? = call %s}" if has_return else "{call %s}"
+            ) % call
             self.commandText = self.cmd.CommandText
         if verbose > 2:
             print(

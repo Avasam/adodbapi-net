@@ -488,7 +488,12 @@ def _datetimeoffset_to_python(dto):
     d = dto.DateTime
     offset = datetime.timedelta(minutes=int(round(dto.Offset.TotalMinutes)))
     return datetime.datetime(
-        d.Year, d.Month, d.Day, d.Hour, d.Minute, d.Second,
+        d.Year,
+        d.Month,
+        d.Day,
+        d.Hour,
+        d.Minute,
+        d.Second,
         int(d.Ticks % 10000000) // 10,
         datetime.timezone(offset),
     )
@@ -641,19 +646,17 @@ class MultiMap(dict):  # builds a dictionary from {(sequence,of,keys) : function
 # this is the dictionary of default conversion functions, built by the class above.
 # this becomes a class attribute for the Connection, and that attribute is used
 # to build the list of column conversion functions for the Cursor
-variantConversions = MultiMap(
-    {
-        adoDateTimeTypes: variantConvertDate,
-        adoApproximateNumericTypes: cvtFloat,
-        adoExactNumericTypes: cvtDecimal,  # use to force decimal rather than unicode
-        adoLongTypes: cvtLong,
-        adoIntegerTypes: cvtInt,
-        adoRowIdTypes: cvtInt,
-        adoStringTypes: identity,
-        adoBinaryTypes: cvtBuffer,
-        adoRemainingTypes: cvtUnusual,
-    }
-)
+variantConversions = MultiMap({
+    adoDateTimeTypes: variantConvertDate,
+    adoApproximateNumericTypes: cvtFloat,
+    adoExactNumericTypes: cvtDecimal,  # use to force decimal rather than unicode
+    adoLongTypes: cvtLong,
+    adoIntegerTypes: cvtInt,
+    adoRowIdTypes: cvtInt,
+    adoStringTypes: identity,
+    adoBinaryTypes: cvtBuffer,
+    adoRemainingTypes: cvtUnusual,
+})
 # adoRemainingTypes also lists adGUID; set it separately, since dict order is not guaranteed in IronPython
 variantConversions[adc.adGUID] = cvtGuid
 
@@ -675,7 +678,9 @@ class SQLrow(object):  # a single database row
             raise AttributeError('Unknown column name "{}"'.format(name))
 
     def _getValue(self, key):  # key must be an integer
-        v = self.rows.ado_results[key, self.index]  # retrieve from two-dimensional array
+        v = self.rows.ado_results[
+            key, self.index
+        ]  # retrieve from two-dimensional array
         if self.rows.converters is NotImplemented:
             return v
         return convert_to_python(v, self.rows.converters[key])
