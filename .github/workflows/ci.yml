@@ -442,9 +442,29 @@ jobs:
         # Show issues even if the previous steps failed. But still fail the job
         if: ${{ !cancelled() }}
 
+  type-checkers:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # Only testing on oldest and newest supported CPython versions
+        # Trying to run mypy for Python 3.8 is just way too messy
+        python-version: ["3.9", "3.15"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # pyproject.toml's dependency markers pick the checker versions for this Python
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: ${{ matrix.python-version }}
+          activate-environment: true
+      - run: uv pip install --group=type-checkers
+
+      - run: mypy --python-version=${{ matrix.python-version }}
+
+
   build:
     name: Build sdist and wheel
-    needs: [test, linux, ruff]
+    needs: [test, linux, ruff, type-checkers]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

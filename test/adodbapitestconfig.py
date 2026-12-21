@@ -55,7 +55,7 @@ _alphabet = "PYFGCRLAOEUIDHTNSQJKXBMWVZ"  # why, yes, I (vernondcole) do happen 
 class _ThreadName:
     # Not a threading.local: in IronPython 3.4 every thread saw the first thread's name.
     def __init__(self):
-        self._names = {}
+        self._names: "dict[int, str]" = {}
         self._lock = threading.Lock()
 
     @property
@@ -106,7 +106,7 @@ for a in sys.argv:
     if a.startswith("--verbose"):
         arg = True
         try:
-            arg = int(a.split("=")[1])
+            arg = bool(int(a.split("=")[1]))
         except IndexError:
             pass
         adodbapi.adodbapi.verbose = arg
@@ -119,7 +119,7 @@ def cpu_count() -> int:
         return os.cpu_count() or 1
     import System
 
-    return System.Environment.ProcessorCount
+    return int(System.Environment.ProcessorCount)
 
 
 threads = 1
