@@ -37,11 +37,11 @@ import atexit
 import collections
 import copy
 import datetime
-import warnings
 import decimal
 import os
 import re
 import sys
+import warnings
 import weakref
 
 from . import ado_consts as adc, apibase as api, process_connect_string
@@ -107,9 +107,8 @@ class _DataProvider(object):
         self.Parameter = parameter
         self.CommandBuilder = builder
         self.type_enum = type_enum
-        self._to_ado = (
-            to_ado  # {provider type code: ADO type code}, or None for identity
-        )
+        # {provider type code: ADO type code}, or None for identity
+        self._to_ado = to_ado
         self._from_ado = {}
         if to_ado:
             for code, ado in to_ado.items():
@@ -250,10 +249,8 @@ def choose_data_provider(connection_string):
     """
     m = _PROVIDER_KEY.search(connection_string)
     if m is None:
-        provider, string = (
-            _ODBC,
-            connection_string,
-        )  # ADO's default provider was MSDASQL (ODBC)
+        # ADO's default provider was MSDASQL (ODBC)
+        provider, string = (_ODBC, connection_string)
     elif m.group(2).strip().upper().startswith("MSDASQL"):
         stripped = (
             connection_string[: m.start()] + m.group(1) + connection_string[m.end() :]
@@ -429,9 +426,8 @@ def _to_dotnet(value, adotype):
             precision = max(digit_count, scale)
         try:
             net = SystemDecimal.Parse(format(value, "f"), CultureInfo.InvariantCulture)
-        except (
-            Exception
-        ):  # outside the range of a .NET Decimal: let the database convert the digits
+        except Exception:
+            # outside the range of a .NET Decimal: let the database convert the digits
             return format(value, "f"), adc.adVarWChar, None, None
         return net, adc.adDecimal, precision, scale
 
@@ -454,12 +450,8 @@ def _to_dotnet(value, adotype):
             value.year, value.month, value.day, value.hour, value.minute, value.second
         ).AddTicks(value.microsecond * 10)
         if value.microsecond:
-            return (
-                net,
-                adc.adDBTimeStamp,
-                None,
-                7,
-            )  # scale 7: 100 ns, DateTime's resolution
+            # scale 7: 100 ns, DateTime's resolution
+            return (net, adc.adDBTimeStamp, None, 7)
         return net, adc.adDate, None, None
 
     if type(value) in dateconverter.types:
@@ -579,9 +571,8 @@ class _ResultSet(object):
     """One result set read completely from an ADO.NET data reader."""
 
     def __init__(self, columns, rows):
-        self.columns = (
-            columns  # list of (name, ADO type, size, precision, scale, null_ok)
-        )
+        # list of (name, ADO type, size, precision, scale, null_ok)
+        self.columns = columns
         self.rows = rows  # list of tuples of .NET values
         self.position = 0  # next row to fetch
 
@@ -696,9 +687,8 @@ class Connection(object):
         return api
 
     def __init__(self):  # now define the instance attributes
-        self.connector = (
-            None  # the ADO.NET connection (OleDbConnection or OdbcConnection)
-        )
+        # the ADO.NET connection (OleDbConnection or OdbcConnection)
+        self.connector = None
         self.data_provider = None
         self.paramstyle = api.paramstyle
         self.supportsTransactions = False
@@ -707,12 +697,10 @@ class Connection(object):
         self._orphan_cmds = collections.deque()  # commands of cursors dropped unclosed
         self.dbms_name = ""
         self._jet = False  # the database is Jet/ACE (Access)
-        self._decimal_as_text = (
-            False  # send exact numbers as text (see _make_parameter)
-        )
-        self._offset_as_text = (
-            False  # send aware datetimes as text (see _make_parameter)
-        )
+        # send exact numbers as text (see _make_parameter)
+        self._decimal_as_text = False
+        # send aware datetimes as text (see _make_parameter)
+        self._offset_as_text = False
         self.dbms_version = ""
         self.errorhandler = None  # use the standard error handler for this instance
         self.transaction_level = 0  # 0 == Not in a transaction, at the top level
@@ -724,9 +712,8 @@ class Connection(object):
         if verbose > 9:
             print("kwargs=", repr(kwargs))
         try:
-            self.connection_string = (
-                kwargs["connection_string"] % kwargs
-            )  # insert keyword arguments
+            # insert keyword arguments
+            self.connection_string = kwargs["connection_string"] % kwargs
         except Exception as e:
             self._raiseConnectionError(
                 KeyError, "Python string format error in connection string->"
@@ -881,9 +868,8 @@ class Connection(object):
         an Error (or subclass) exception will be raised if any operation is attempted with the connection.
         The same applies to all cursor objects trying to use the connection.
         """
-        for crsr in list(self.cursors.values())[
-            :
-        ]:  # copy the list, then close each one
+        # copy the list, then close each one
+        for crsr in list(self.cursors.values())[:]:
             crsr.close(dont_tell_me=True)  # close without back-link clearing
         self.messages = []
         _dispose_all(self._orphan_cmds)
@@ -960,19 +946,16 @@ class Connection(object):
                     % (value, repr(api.accepted_paramstyles)),
                 )
         elif name == "variantConversions":
-            value = copy.copy(
-                value
-            )  # make a new copy -- no changes in the default, please
+            # make a new copy -- no changes in the default, please
+            value = copy.copy(value)
         object.__setattr__(self, name, value)
 
     def __getattr__(self, item):
-        if (
-            item == "rollback"
-        ):  # the rollback method only appears if the database supports transactions
+        if item == "rollback":
+            # the rollback method only appears if the database supports transactions
             if self.supportsTransactions:
-                return (
-                    self._rollback
-                )  # return the rollback method so the caller can execute it.
+                # return the rollback method so the caller can execute it.
+                return self._rollback
             else:
                 raise AttributeError("this data provider does not support Rollback")
         elif item == "autocommit":
@@ -1160,9 +1143,8 @@ class Cursor(object):
         for i, column in enumerate(result_set.columns):
             name, ado_type = column[0], column[1]
             try:
-                self.converters.append(
-                    varCon[ado_type]
-                )  # conversion function for this column
+                # conversion function for this column
+                self.converters.append(varCon[ado_type])
             except KeyError:
                 self._raiseCursorError(
                     api.InternalError, "Data column of Unknown ADO type=%s" % ado_type
@@ -1186,9 +1168,8 @@ class Cursor(object):
     def __getattr__(self, item):
         if item == "description":
             return self.get_description()
-        object.__getattribute__(
-            self, item
-        )  # may get here on Remote attribute calls for existing attributes
+        # may get here on Remote attribute calls for existing attributes
+        object.__getattribute__(self, item)
 
     def format_description(self, d):
         """Format db_api description tuple for printing."""
@@ -1222,12 +1203,10 @@ class Cursor(object):
         self._results = []
         self._dispose_command()
         if not dont_tell_me:
-            self.connection._i_am_closing(
-                self
-            )  # take me off the connection's cursors list
-        self.connection = (
-            None  # this will make all future method calls on me throw an exception
-        )
+            # take me off the connection's cursors list
+            self.connection._i_am_closing(self)
+        # this will make all future method calls on me throw an exception
+        self.connection = None
         if verbose:
             print("adodbapi Closed cursor at %X" % id(self))
 
@@ -1239,9 +1218,8 @@ class Cursor(object):
         if cmd is not None and _queue_dropped:
             conn = getattr(self, "connection", None)
             if conn is not None and conn.connector is not None:
-                conn._orphan_cmds.append(
-                    cmd
-                )  # released by this connection's next command
+                # released by this connection's next command
+                conn._orphan_cmds.append(cmd)
             else:
                 _orphans.append(cmd)
         try:
@@ -1359,9 +1337,8 @@ class Cursor(object):
                 p.Value, api.variantConversions.get(ado_type, api.identity)
             )
             if p.Direction == ParameterDirection.ReturnValue:
-                self.returnValue = (
-                    pyObject  # also load the undocumented attribute (Vernon's Error!)
-                )
+                # also load the undocumented attribute (Vernon's Error!)
+                self.returnValue = pyObject
                 self.return_value = pyObject
             else:
                 retLst.append(pyObject)
@@ -1426,9 +1403,8 @@ class Cursor(object):
                         self.connection._offset_as_text,
                     )
                 )
-        if (
-            provider is _ODBC
-        ):  # ODBC calls a procedure with its escape syntax, one ? per parameter
+        # ODBC calls a procedure with its escape syntax, one ? per parameter
+        if provider is _ODBC:
             has_return = any(
                 p.Direction == ParameterDirection.ReturnValue
                 for p in self.cmd.Parameters
@@ -1455,9 +1431,8 @@ class Cursor(object):
         elif self.paramstyle == "named" or (
             self.paramstyle == "dynamic" and isinstance(parameters, Mapping)
         ):
-            operation, self._parameter_names = api.changeNamedToQmark(
-                operation
-            )  # convert :name to ?
+            # convert :name to ?
+            operation, self._parameter_names = api.changeNamedToQmark(operation)
         return operation
 
     def _buildADOparameterList(self, parameters, sproc=False):

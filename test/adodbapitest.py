@@ -360,9 +360,8 @@ class CommonDBTests(unittest.TestCase):
         if self.getEngine() not in {"ACCESS", "PostgreSQL"}:
             # Insert True, not 1: MySQL Connector/ODBC sends integer parameters as text,
             # so 1 reaches a BIT(1) column as '1' (0x31), too long. Engines read BIT back as int.
-            self.helpTestDataType(
-                "bit", "NUMBER", True, allowedReturnValues=[1, True]
-            )  # Does not work correctly with access
+            # Does not work correctly with access
+            self.helpTestDataType("bit", "NUMBER", True, allowedReturnValues=[1, True])
         if self.getEngine() in {"MSSQL", "PostgreSQL"}:
             self.helpTestDataType(
                 "bigint",
@@ -392,7 +391,8 @@ class CommonDBTests(unittest.TestCase):
                 "nvarchar(10)",
                 "text",
                 "ntext",
-            ]  # ,"varchar(max)"]
+                # "varchar(max)
+            ]
 
         for sqlDataType in stringKinds:
             self.helpTestDataType(sqlDataType, "STRING", "spam", ["spam"])
@@ -496,9 +496,8 @@ class CommonDBTests(unittest.TestCase):
         crsr = self.getCursor()
         self.helpCreateAndPopulateTableTemp(crsr)
         crsr.prepare("SELECT * FROM nowhere")
-        crsr.execute(
-            f"SELECT fldData FROM xx_{config.tmp}"
-        )  # should execute this one, not the prepared one
+        # should execute this one, not the prepared one
+        crsr.execute(f"SELECT fldData FROM xx_{config.tmp}")
         rs = crsr.fetchall()
         self.assertEqual(len(rs), 9)
         self.assertEqual(rs[2][0], 2)
@@ -508,9 +507,8 @@ class CommonDBTests(unittest.TestCase):
         crsr = self.getCursor()
         self.helpCreateAndPopulateTableTemp(crsr)
         crsr.execute(f"SELECT fldData FROM xx_{config.tmp}")
-        for i, row in enumerate(
-            crsr
-        ):  # using cursor as an iterator, rather than fetchxxx
+        # using cursor as an iterator, rather than fetchxxx
+        for i, row in enumerate(crsr):
             self.assertEqual(row[0], i)
         self.helpRollbackTblTemp()
 
@@ -921,9 +919,8 @@ class CommonDBTests(unittest.TestCase):
         con2.close()
         crsr = self.getCursor()
         try:
-            crsr.execute(
-                selectSql
-            )  # closing the connection should have forced rollback
+            # closing the connection should have forced rollback
+            crsr.execute(selectSql)
             row = crsr.fetchone()
         except api.DatabaseError:
             row = None  # if the entire table disappeared the rollback was perfect and the test passed
@@ -943,9 +940,8 @@ class CommonDBTests(unittest.TestCase):
         crsr.close()
         with self.getCursor() as crsr:
             selectSql = f"SELECT fldData from xx_{config.tmp}"
-            crsr.execute(
-                selectSql
-            )  # closing the connection should _not_ have forced rollback
+            # closing the connection should _not_ have forced rollback
+            crsr.execute(selectSql)
             rs = crsr.fetchall()
             self.assertEqual(len(rs), 10, "all records should still be present")
         ac_conn.close()
@@ -965,9 +961,8 @@ class CommonDBTests(unittest.TestCase):
         ac_conn.close()
         with self.getCursor() as crsr:
             selectSql = f"SELECT fldData from xx_{config.tmp}"
-            crsr.execute(
-                selectSql
-            )  # closing the connection should _not_ have forced rollback
+            # closing the connection should _not_ have forced rollback
+            crsr.execute(selectSql)
             rs = crsr.fetchall()
             self.assertEqual(len(rs), 10, "all records should still be present")
         self.helpRollbackTblTemp()
@@ -1001,9 +996,8 @@ class CommonDBTests(unittest.TestCase):
         conn = self.getConnection()
         with self.getCursor() as crsr:
             selectSql = f"SELECT s, i, f from xx_{config.tmp}"
-            crsr.execute(
-                selectSql
-            )  # closing the connection should _not_ have forced rollback
+            # closing the connection should _not_ have forced rollback
+            crsr.execute(selectSql)
             row = crsr.fetchone()
             self.assertEqual(row.s, xs)
             self.assertEqual(row.i, xi)
@@ -1378,9 +1372,8 @@ class TestADOwithAccessDB(CommonDBTests):
         mdb = os.path.join(config.testfolder, f"xx_{config.tmp}.mdb")
         if not os.path.exists(mdb):
             shutil.copy(os.path.join(config.testfolder, config.mdb_name), mdb)
-        self.kwargs = dict(
-            config.connStrAccess[1], mdb=mdb
-        )  # not {**...}: IronPython 3.4
+        # not {**...}: IronPython 3.4
+        self.kwargs = dict(config.connStrAccess[1], mdb=mdb)
         self.conn = config.dbAccessconnect(*config.connStrAccess[0], **self.kwargs)
         self.conn.timeout = 30  # turn timeout back up
         self.engine = "ACCESS"
@@ -1645,9 +1638,8 @@ class TestPythonDateTimeConverter(TimeConverterInterfaceTest):
         self.assertGreater(cmd, t1)
         self.assertLess(cmd, t2)
 
-        tx = datetime.datetime(
-            2002, 6, 28, 18, 14, 1, 900000
-        )  # testing that microseconds don't become milliseconds
+        # testing that microseconds don't become milliseconds
+        tx = datetime.datetime(2002, 6, 28, 18, 14, 1, 900000)
         c1 = self.tc.DateObjectFromCOMDate(self.tc.COMDate(tx))
         self.assertGreater(c1, t1)
         self.assertLess(c1, t2)
@@ -1776,6 +1768,7 @@ class TestPythonDateTimeConverter(TimeConverterInterfaceTest):
 
     def testTimeParameterValue(self):
         from System import TimeSpan
+
         from adodbapi import ado_consts as adc
         from adodbapi.adodbapi import _to_dotnet
 
