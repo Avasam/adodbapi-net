@@ -44,7 +44,7 @@ if "--help" in sys.argv:
     ADODBAPI_PG_HOST, _PORT, _DATABASE, _USER, _PASSWORD, _DRIVER
     """
     )
-    exit()
+    sys.exit()
 
 # create a random name for temporary table names
 _alphabet = "PYFGCRLAOEUIDHTNSQJKXBMWVZ"  # why, yes, I (vernondcole) do happen to use a dvorak keyboard
@@ -67,8 +67,7 @@ from adodbapi import is64bit
 
 node = platform.node()
 print(
-    "node=%r, is64bit.os()=%r, is64bit.Python()=%r"
-    % (node, is64bit.os(), is64bit.Python())
+    f"node={node!r}, is64bit.os()={is64bit.os()!r}, is64bit.Python()={is64bit.Python()!r}"
 )
 # show versions
 print(adodbapi.version)

@@ -59,16 +59,15 @@ def makelocaldb(server, database):
     import adodbapi
 
     conn = adodbapi.connect(
-        "Provider=MSOLEDBSQL;Data Source=%s;Integrated Security=SSPI;Initial Catalog=master"
-        % server,
+        f"Provider=MSOLEDBSQL;Data Source={server};Integrated Security=SSPI;Initial Catalog=master",
         autocommit=True,  # CREATE DATABASE cannot run inside a transaction
     )
     try:
         crsr = conn.cursor()
         crsr.execute("SELECT DB_ID(?)", [database])
         if crsr.fetchone()[0] is None:
-            print("    ...Creating database %s on %s" % (database, server))
-            crsr.execute("CREATE DATABASE [%s]" % database.replace("]", "]]"))
+            print(f"    ...Creating database {database} on {server}")
+            crsr.execute("CREATE DATABASE [{}]".format(database.replace("]", "]]")))
     finally:
         conn.close()
 
