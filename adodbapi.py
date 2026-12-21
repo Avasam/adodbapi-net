@@ -64,7 +64,7 @@ try:  # .NET (Core): System.Data only forwards to System.Data.Common, which pyth
     clr.AddReference("System.Data.Common")
 except Exception:
     pass  # .NET Framework: the types are in System.Data itself
-from System import Array, Byte, DateTime, DBNull, Enum, Int32, Int64, Object
+from System import Array, Byte, DateTime, DBNull, Enum, Int32, Int64, Object, TimeSpan
 from System import Decimal as SystemDecimal
 from System.Data import CommandType, ConnectionState, IsolationLevel, ParameterDirection
 from System.Globalization import CultureInfo
@@ -397,6 +397,13 @@ def _to_dotnet(value, adotype):
             return format(value, "f"), adc.adVarWChar, None, None
         return net, adc.adDecimal, precision, scale
 
+    if isinstance(value, datetime.time):
+        # A TimeSpan as DBTime (OLE DB) or Time (ODBC), which hold whole seconds only:
+        # with a fraction, send the text, which the server converts (SQL Server's time keeps 100 ns).
+        if value.microsecond:
+            return value.replace(tzinfo=None).isoformat(), adc.adVarWChar, None, None
+        return TimeSpan(value.hour, value.minute, value.second), adc.adDBTime, None, None
+
     if isinstance(value, datetime.datetime):
         # Build the .NET DateTime directly: a COM date keeps only milliseconds, and SQL
         # Server rounds a Date parameter to the whole second (SourceForge bugs #17, #21).
@@ -425,7 +432,7 @@ def _to_dotnet(value, adotype):
     return value, adotype, None, None
 
 
-def _make_parameter(provider, name, value, jet=False, decimal_as_text=False):
+def _make_parameter(provider, name, value, jet=False, decimal_as_text=False, offset_as_text=False):
     """Create an input parameter for the Python value.
 
     jet: the database is Jet/ACE (Access), which rejects fractional seconds in a
@@ -433,7 +440,17 @@ def _make_parameter(provider, name, value, jet=False, decimal_as_text=False):
     decimal_as_text: send exact numbers (Decimal, and ints sent as NUMERIC) as text.
     MariaDB Connector/ODBC (3.1 and 3.2) converts a NUMERIC parameter to a double, so
     digits past the 15th or so are lost; the server converts text exactly.
+    offset_as_text: send an aware datetime as ISO 8601 text with its UTC offset (SQL Server,
+    for datetimeoffset). Neither OLE DB nor ODBC in ADO.NET has a parameter type that keeps
+    the offset; otherwise it is dropped and the clock time is sent.
     """
+    if offset_as_text and isinstance(value, datetime.datetime) and value.utcoffset() is not None:
+        p = provider.Parameter()
+        p.ParameterName = name
+        p.Direction = ParameterDirection.Input
+        _set_parameter_type(provider, p, adc.adVarWChar)
+        p.Value = value.isoformat()
+        return p
     adotype = api.pyTypeToADOType(value)
     net_value, adotype, precision, scale = _to_dotnet(value, adotype)
     if adotype == adc.adDBTimeStamp and precision is None:  # a datetime with a fraction
@@ -461,6 +478,13 @@ def _make_parameter(provider, name, value, jet=False, decimal_as_text=False):
         p.Scale = scale
     p.Value = net_value
     return p
+
+
+_ODBC_UNKNOWN_TYPE_HINT = (
+    "System.Data.Odbc cannot read this column type. For SQL Server's time (SQL type -154)"
+    " and datetimeoffset (-155), connect through OLE DB (Provider=MSOLEDBSQL), or CAST the"
+    " column in the query (AS datetime2, or AS varchar to keep the offset)."
+)
 
 
 def _set_parameter_type(provider, p, adotype):
@@ -499,6 +523,27 @@ class _ResultSet(object):
         self.position = 0  # next row to fetch
 
 
+def _oledb_variant_type(precision, scale):
+    """The type of a column that System.Data.OleDb reads as VARIANT.
+
+    It has no OleDbType for SQL Server's time (DBTYPE_DBTIME2) and datetimeoffset
+    (DBTYPE_DBTIMESTAMPOFFSET), so it reads them as VARIANT, and the provider gives their
+    text. Their precision is the length of that text, and their scale (0 to 7) the digits
+    of the fraction: time is 8 to 16 characters, datetimeoffset 26 to 34. A sql_variant
+    column has neither.
+    """
+    try:
+        precision, scale = int(precision), int(scale)
+    except (TypeError, ValueError):
+        return adc.adVariant
+    if 0 <= scale <= 7:
+        if 8 <= precision <= 16:
+            return adc.adDBTime2
+        if 26 <= precision <= 34:
+            return adc.adDBTimeStampOffset
+    return adc.adVariant
+
+
 def _describe_columns(reader, provider):
     columns = []
     schema = reader.GetSchemaTable()
@@ -520,6 +565,8 @@ def _describe_columns(reader, provider):
             if get("ProviderType") is not None:
                 ado_type = provider.ado_type(get("ProviderType"))
             size, precision, scale = get("ColumnSize"), get("NumericPrecision"), get("NumericScale")
+            if provider is _OLEDB and ado_type == adc.adVariant:
+                ado_type = _oledb_variant_type(precision, scale)
             allow = get("AllowDBNull")
             null_ok = True if allow is None else bool(allow)
         columns.append((name, ado_type, size, precision, scale, null_ok))
@@ -592,6 +639,7 @@ class Connection(object):
         self.dbms_name = ""
         self._jet = False  # the database is Jet/ACE (Access)
         self._decimal_as_text = False  # send exact numbers as text (see _make_parameter)
+        self._offset_as_text = False  # send aware datetimes as text (see _make_parameter)
         self.dbms_version = ""
         self.errorhandler = None  # use the standard error handler for this instance
         self.transaction_level = 0  # 0 == Not in a transaction, at the top level
@@ -694,6 +742,7 @@ class Connection(object):
         self._decimal_as_text = self.data_provider is _ODBC and any(
             name in dbms for name in ("mariadb", "mysql")
         )
+        self._offset_as_text = "sql server" in dbms or "sqloledb" in dbms or "msoledbsql" in dbms
 
         self._autocommit = bool(kwargs.get("autocommit", False))
         try:  # find out whether the data source supports transactions
@@ -1183,6 +1232,9 @@ class Cursor(object):
                 format_parameters(self.cmd.Parameters, True),
             )
             klass = self.connection._suggest_error_class(e)
+            if provider is _ODBC and "Unknown SQL type" in _error_text(e):
+                klass = api.NotSupportedError
+                _message = _ODBC_UNKNOWN_TYPE_HINT + "\n" + _message
             self._raiseCursorError(klass, _message)
             return
         if self._results:
@@ -1281,6 +1333,7 @@ class Cursor(object):
                         value,
                         self.connection._jet,
                         self.connection._decimal_as_text,
+                        self.connection._offset_as_text,
                     )
                 )
         if provider is _ODBC:  # ODBC calls a procedure with its escape syntax, one ? per parameter
@@ -1323,7 +1376,12 @@ class Cursor(object):
         for name, value in items:
             try:
                 p = _make_parameter(
-                    provider, name, value, self.connection._jet, self.connection._decimal_as_text
+                    provider,
+                    name,
+                    value,
+                    self.connection._jet,
+                    self.connection._decimal_as_text,
+                    self.connection._offset_as_text,
                 )
                 self.cmd.Parameters.Add(p)
             except Exception as e:
