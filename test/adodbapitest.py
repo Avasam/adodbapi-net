@@ -88,8 +88,8 @@ class CommonDBTests(unittest.TestCase):
             self.assertEqual(conn.messages[0][0], api.ProgrammingError)
 
     def testOwnErrorHandlerConnection(self):
-        mycallable = (
-            lambda connection, cursor, errorclass, errorvalue: 1
+        mycallable = lambda connection, cursor, errorclass, errorvalue: (
+            1
         )  # does not raise anything
         conn = self.getConnection()
         conn.errorhandler = mycallable
@@ -121,8 +121,8 @@ class CommonDBTests(unittest.TestCase):
             self.assertEqual(crsr.messages[0][0], api.DatabaseError)
 
     def testOwnErrorHandlerCursor(self):
-        mycallable = (
-            lambda connection, cursor, errorclass, errorvalue: 1
+        mycallable = lambda connection, cursor, errorclass, errorvalue: (
+            1
         )  # does not raise anything
         crsr = self.getConnection().cursor()
         crsr.errorhandler = mycallable
@@ -1013,8 +1013,12 @@ class CommonDBTests(unittest.TestCase):
         self.helpForceDropOnTblTemp()
         conn = self.getConnection()
         with conn.cursor() as crsr:
-            crsr.execute(f"CREATE TABLE xx_{config.tmp} (fldId INTEGER, fldData VARCHAR(10))")
-            crsr.execute(f"INSERT INTO xx_{config.tmp} (fldId, fldData) VALUES (?, ?)", (1, ""))
+            crsr.execute(
+                f"CREATE TABLE xx_{config.tmp} (fldId INTEGER, fldData VARCHAR(10))"
+            )
+            crsr.execute(
+                f"INSERT INTO xx_{config.tmp} (fldId, fldData) VALUES (?, ?)", (1, "")
+            )
             crsr.execute(f"SELECT fldData FROM xx_{config.tmp}")
             self.assertEqual(crsr.fetchone()[0], "")
         self.helpRollbackTblTemp()
@@ -1028,7 +1032,10 @@ class CommonDBTests(unittest.TestCase):
             crsr.execute(
                 f"CREATE TABLE xx_{config.tmp} (fldId INTEGER, fldData {self.helpDatetimeColumnType()})"
             )
-            crsr.execute(f"INSERT INTO xx_{config.tmp} (fldId, fldData) VALUES (?, ?)", (1, value))
+            crsr.execute(
+                f"INSERT INTO xx_{config.tmp} (fldId, fldData) VALUES (?, ?)",
+                (1, value),
+            )
             crsr.execute(f"SELECT fldData FROM xx_{config.tmp}")
             self.assertEqual(crsr.fetchone()[0], value)
         self.helpRollbackTblTemp()
@@ -1042,7 +1049,10 @@ class CommonDBTests(unittest.TestCase):
             crsr.execute(
                 f"CREATE TABLE xx_{config.tmp} (fldId INTEGER, fldData {self.helpDatetimeColumnType()})"
             )
-            crsr.execute(f"INSERT INTO xx_{config.tmp} (fldId, fldData) VALUES (?, ?)", (1, value))
+            crsr.execute(
+                f"INSERT INTO xx_{config.tmp} (fldId, fldData) VALUES (?, ?)",
+                (1, value),
+            )
             crsr.execute(f"SELECT fldData FROM xx_{config.tmp}")
             got = crsr.fetchone()[0]
             # column precision differs by engine, from whole seconds up
@@ -1062,7 +1072,9 @@ class CommonDBTests(unittest.TestCase):
             crsr.execute(f"INSERT INTO xx_{config.tmp} (fldData) VALUES (100)")
             conn.rollback()
             crsr.execute(f"SELECT fldData FROM xx_{config.tmp}")
-            self.assertEqual(len(crsr.fetchall()), 9, "the INSERT should be rolled back")
+            self.assertEqual(
+                len(crsr.fetchall()), 9, "the INSERT should be rolled back"
+            )
         conn.close()
         self.helpRollbackTblTemp()
 
@@ -1117,7 +1129,9 @@ class TestADOwithSQLServer(CommonDBTests):
         else:
             self.assertEqual(got, value)
         crsr.execute("SELECT CAST('2014-08-23 10:11:12.1234567' AS datetime2(7))")
-        self.assertEqual(crsr.fetchone()[0], datetime.datetime(2014, 8, 23, 10, 11, 12, 123456))
+        self.assertEqual(
+            crsr.fetchone()[0], datetime.datetime(2014, 8, 23, 10, 11, 12, 123456)
+        )
 
     def helpReadTimeColumn(self, crsr, sql):
         """Run sql, which reads a time or datetimeoffset column, and return the value.
@@ -1145,14 +1159,23 @@ class TestADOwithSQLServer(CommonDBTests):
         crsr.execute("SELECT CAST(t AS varchar(20)) FROM #tm ORDER BY n")
         self.assertEqual(
             [row[0] for row in crsr.fetchall()],
-            ["12:34:56.0000000", "01:02:03.4567890", "00:00:00.0000000", "23:59:59.9999990"],
+            [
+                "12:34:56.0000000",
+                "01:02:03.4567890",
+                "00:00:00.0000000",
+                "23:59:59.9999990",
+            ],
         )
         for n, value in enumerate(values):
             got = self.helpReadTimeColumn(crsr, "SELECT t FROM #tm WHERE n = %d" % n)
             if got is not None:
-                self.assertEqual(got, value, "got %r, description %r" % (got, crsr.description))
+                self.assertEqual(
+                    got, value, "got %r, description %r" % (got, crsr.description)
+                )
                 self.assertEqual(crsr.description[0][1], adodbapi.DATETIME)
-        got = self.helpReadTimeColumn(crsr, "SELECT CAST('10:11:12.1234567' AS time(7))")
+        got = self.helpReadTimeColumn(
+            crsr, "SELECT CAST('10:11:12.1234567' AS time(7))"
+        )
         if got is not None:
             self.assertEqual(got, datetime.time(10, 11, 12, 123456))
         got = self.helpReadTimeColumn(crsr, "SELECT CAST('10:11:12' AS time(0))")
@@ -1191,7 +1214,9 @@ class TestADOwithSQLServer(CommonDBTests):
         for n, value in enumerate(values):
             got = self.helpReadTimeColumn(crsr, "SELECT d FROM #dto WHERE n = %d" % n)
             if got is not None:
-                self.assertEqual(got, value, "got %r, description %r" % (got, crsr.description))
+                self.assertEqual(
+                    got, value, "got %r, description %r" % (got, crsr.description)
+                )
                 self.assertEqual(got.utcoffset(), value.utcoffset())
                 self.assertEqual(crsr.description[0][1], adodbapi.DATETIME)
 
@@ -1634,7 +1659,9 @@ class TestPythonDateTimeConverter(TimeConverterInterfaceTest):
 
     def testCOMDateBefore1900(self):
         # SourceForge bug #15: before 1899-12-30 the time of day still counts forward
-        self.assertAlmostEqual(self.tc.COMDate(datetime.datetime(1899, 12, 29, 6, 0)), -1.25)
+        self.assertAlmostEqual(
+            self.tc.COMDate(datetime.datetime(1899, 12, 29, 6, 0)), -1.25
+        )
         self.assertEqual(
             self.tc.DateObjectFromCOMDate(-1.25), datetime.datetime(1899, 12, 29, 6, 0)
         )
@@ -1646,10 +1673,12 @@ class TestPythonDateTimeConverter(TimeConverterInterfaceTest):
         # SourceForge bug #17: providers reject six decimal places
         f = self.tc.DateObjectToIsoFormatString
         self.assertEqual(
-            f(datetime.datetime(2014, 7, 10, 12, 34, 56, 789123)), "2014-07-10 12:34:56.789"
+            f(datetime.datetime(2014, 7, 10, 12, 34, 56, 789123)),
+            "2014-07-10 12:34:56.789",
         )
-        self.assertEqual(f(datetime.datetime(2014, 7, 10, 12, 34, 56)), "2014-07-10 12:34:56")
-
+        self.assertEqual(
+            f(datetime.datetime(2014, 7, 10, 12, 34, 56)), "2014-07-10 12:34:56"
+        )
 
     def testDotNetTimeSpan(self):
         # pywin32 issue 1669: time columns are read as .NET TimeSpan values
@@ -1670,12 +1699,20 @@ class TestPythonDateTimeConverter(TimeConverterInterfaceTest):
     def testDotNetDateTimeOffset(self):
         from System import DateTime, DateTimeOffset, TimeSpan
 
-        dto = DateTimeOffset(DateTime(2024, 2, 29, 12, 34, 56).AddTicks(7891234), TimeSpan(5, 30, 0))
+        dto = DateTimeOffset(
+            DateTime(2024, 2, 29, 12, 34, 56).AddTicks(7891234), TimeSpan(5, 30, 0)
+        )
         got = api.variantConvertDate(dto)
         self.assertEqual(
             got,
             datetime.datetime(
-                2024, 2, 29, 12, 34, 56, 789123,
+                2024,
+                2,
+                29,
+                12,
+                34,
+                56,
+                789123,
                 datetime.timezone(datetime.timedelta(hours=5, minutes=30)),
             ),
         )
@@ -1691,7 +1728,13 @@ class TestPythonDateTimeConverter(TimeConverterInterfaceTest):
         self.assertEqual(
             f("2024-02-29 12:34:56.7891230 +05:30"),
             datetime.datetime(
-                2024, 2, 29, 12, 34, 56, 789123,
+                2024,
+                2,
+                29,
+                12,
+                34,
+                56,
+                789123,
                 datetime.timezone(datetime.timedelta(hours=5, minutes=30)),
             ),
         )
@@ -1735,7 +1778,8 @@ class TestPythonDateTimeConverter(TimeConverterInterfaceTest):
 
         net = DateTime(2014, 8, 23, 10, 11, 12).AddTicks(1234567)
         self.assertEqual(
-            self.tc.DateObjectFromCOMDate(net), datetime.datetime(2014, 8, 23, 10, 11, 12, 123456)
+            self.tc.DateObjectFromCOMDate(net),
+            datetime.datetime(2014, 8, 23, 10, 11, 12, 123456),
         )
 
 
