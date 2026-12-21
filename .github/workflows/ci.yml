@@ -164,9 +164,10 @@ jobs:
 
       # ---------- Client drivers ----------
       - name: Install OLE DB and ODBC drivers
-        run: choco install msoledbsql psqlodbc mysql.odbc -y --no-progress
+        run: choco install msoledbsql psqlodbc -y --no-progress
 
-      # 64-bit: the ACE OLE DB provider for Access. 32-bit: MySQL Connector/ODBC (Jet ships with Windows).
+      # 64-bit: the ACE OLE DB provider for Access (32-bit uses Jet, which ships with Windows).
+      # Both: MariaDB Connector/ODBC.
       - name: Install ${{ matrix.bits }}-bit drivers Chocolatey lacks
         run: python adodbapi/.github/workflows/install-adodbapi-drivers.py ${{ matrix.bits }}
 
@@ -174,16 +175,16 @@ jobs:
         run: |
           $drivers = Get-OdbcDriver -Platform ${{ matrix.odbc-platform }}
           $drivers | Sort-Object Name | Format-Table Name, Platform -AutoSize
-          $mysql = ($drivers | Where-Object Name -like "MySQL ODBC * Unicode Driver" | Select-Object -First 1).Name
+          $mysql = ($drivers | Where-Object Name -like "MariaDB ODBC * Driver" | Select-Object -First 1).Name
           $pg = ($drivers | Where-Object Name -like "PostgreSQL Unicode*" | Select-Object -First 1).Name
-          if (-not $mysql) { throw "MySQL ODBC driver not found" }
+          if (-not $mysql) { throw "MariaDB ODBC driver not found" }
           if (-not $pg) { throw "PostgreSQL ODBC driver not found" }
           $mssql = ($drivers | Where-Object Name -like "ODBC Driver * for SQL Server" | Sort-Object Name -Descending | Select-Object -First 1).Name
           if (-not $mssql) { throw "SQL Server ODBC driver not found" }
           "ADODBAPI_MYSQL_DRIVER=$mysql" >> $env:GITHUB_ENV
           "ADODBAPI_PG_DRIVER=$pg" >> $env:GITHUB_ENV
           "ADODBAPI_MSSQL_ODBC_DRIVER=$mssql" >> $env:GITHUB_ENV
-          "Using MySQL driver: $mysql; PostgreSQL driver: $pg; SQL Server ODBC driver: $mssql"
+          "Using MariaDB driver: $mysql; PostgreSQL driver: $pg; SQL Server ODBC driver: $mssql"
 
       # After the driver installer above, which runs on the runner's own Python.
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -378,7 +379,7 @@ jobs:
           echo "ADODBAPI_MYSQL_DRIVER=$mysql" >> "$GITHUB_ENV"
           echo "ADODBAPI_PG_DRIVER=$pg" >> "$GITHUB_ENV"
           echo "ADODBAPI_MSSQL_ODBC_DRIVER=$mssql" >> "$GITHUB_ENV"
-          echo "Using MySQL driver: $mysql; PostgreSQL driver: $pg; SQL Server ODBC driver: $mssql"
+          echo "Using MariaDB driver: $mysql; PostgreSQL driver: $pg; SQL Server ODBC driver: $mssql"
           dpkg-query -W odbc-mariadb unixodbc msodbcsql18 odbc-postgresql || true
 
       # ---------- Test databases and logins ----------
