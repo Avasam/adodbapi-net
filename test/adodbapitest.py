@@ -199,7 +199,6 @@ class CommonDBTests(unittest.TestCase):
         sqlDataTypeString,
         DBAPIDataTypeString,
         pyData,
-        pyDataInputAlternatives=None,
         compareAlmostEqual=None,
         allowedReturnValues=None,
     ):
@@ -257,46 +256,40 @@ class CommonDBTests(unittest.TestCase):
             raise NotImplementedError  # "DBAPIDataTypeString not provided"
 
         # Test data binding
-        inputs = [pyData]
-        if pyDataInputAlternatives:
-            inputs.extend(pyDataInputAlternatives)
-        inputs = set(inputs)  # removes redundant string==unicode tests
-        fldId = 1
-        for inParam in inputs:
-            fldId += 1
-            try:
-                crsr.execute(
-                    f"INSERT INTO xx_{config.tmp} (fldId,fldData) VALUES (?,?)",
-                    (fldId, inParam),
-                )
-            except:
-                conn.printADOerrors()
-                raise
-            crsr.execute(f"SELECT fldData FROM xx_{config.tmp} WHERE ?=fldID", [fldId])
-            rs = crsr.fetchone()
-            if allowedReturnValues:
-                allowedTypes = tuple([type(aRV) for aRV in allowedReturnValues])
-                self.assertIsInstance(rs[0], allowedTypes)
-            else:
-                self.assertIsInstance(rs[0], type(pyData))
+        fldId = 2
+        try:
+            crsr.execute(
+                f"INSERT INTO xx_{config.tmp} (fldId,fldData) VALUES (?,?)",
+                (fldId, pyData),
+            )
+        except:
+            conn.printADOerrors()
+            raise
+        crsr.execute(f"SELECT fldData FROM xx_{config.tmp} WHERE ?=fldID", [fldId])
+        rs = crsr.fetchone()
+        if allowedReturnValues:
+            allowedTypes = tuple([type(aRV) for aRV in allowedReturnValues])
+            self.assertIsInstance(rs[0], allowedTypes)
+        else:
+            self.assertIsInstance(rs[0], type(pyData))
 
-            if compareAlmostEqual and DBAPIDataTypeString == "DATETIME":
-                iso1 = adodbapi.dateconverter.DateObjectToIsoFormatString(rs[0])
-                iso2 = adodbapi.dateconverter.DateObjectToIsoFormatString(pyData)
-                self.assertEqual(iso1, iso2)
-            elif compareAlmostEqual:
-                s = float(pyData)
-                v = float(rs[0])
-                self.assertAlmostEqual(v, s, delta=abs(s) * 0.00001)
+        if compareAlmostEqual and DBAPIDataTypeString == "DATETIME":
+            iso1 = adodbapi.dateconverter.DateObjectToIsoFormatString(rs[0])
+            iso2 = adodbapi.dateconverter.DateObjectToIsoFormatString(pyData)
+            self.assertEqual(iso1, iso2)
+        elif compareAlmostEqual:
+            s = float(pyData)
+            v = float(rs[0])
+            self.assertAlmostEqual(v, s, delta=abs(s) * 0.00001)
+        else:
+            if allowedReturnValues:
+                self.assertIn(rs[0], allowedReturnValues)
             else:
-                if allowedReturnValues:
-                    self.assertIn(rs[0], allowedReturnValues)
-                else:
-                    self.assertEqual(
-                        rs[0],
-                        pyData,
-                        f'Values are not equal recvd="{rs[0]}", expected="{pyData}"',
-                    )
+                self.assertEqual(
+                    rs[0],
+                    pyData,
+                    f'Values are not equal recvd="{rs[0]}", expected="{pyData}"',
+                )
 
     def testDataTypeFloat(self):
         self.helpTestDataType("real", "NUMBER", 3.45, compareAlmostEqual=True)
@@ -365,12 +358,7 @@ class CommonDBTests(unittest.TestCase):
             # Does not work correctly with access
             self.helpTestDataType("bit", "NUMBER", True, allowedReturnValues=[1, True])
         if self.getEngine() in {"MSSQL", "PostgreSQL"}:
-            self.helpTestDataType(
-                "bigint",
-                "NUMBER",
-                3000000000,
-                allowedReturnValues=[3000000000, 3000000000],
-            )
+            self.helpTestDataType("bigint", "NUMBER", 3000000000)
         self.helpTestDataType("int", "NUMBER", 2147483647)
 
     def testDataTypeChar(self):
@@ -379,7 +367,7 @@ class CommonDBTests(unittest.TestCase):
                 sqlDataType,
                 "STRING",
                 "spam  ",
-                allowedReturnValues=["spam", "spam", "spam  ", "spam  "],
+                allowedReturnValues=["spam", "spam  "],
             )
 
     def testDataTypeVarChar(self):
@@ -397,7 +385,7 @@ class CommonDBTests(unittest.TestCase):
             ]
 
         for sqlDataType in stringKinds:
-            self.helpTestDataType(sqlDataType, "STRING", "spam", ["spam"])
+            self.helpTestDataType(sqlDataType, "STRING", "spam")
 
     def testDataTypeDate(self):
         if self.getEngine() == "PostgreSQL":
@@ -423,25 +411,13 @@ class CommonDBTests(unittest.TestCase):
 
     def testDataTypeBinary(self):
         binfld = b"\x07\x00\xe2\x40*"
-        arv = [binfld, adodbapi.Binary(binfld), bytes(binfld)]
         if self.getEngine() == "PostgreSQL":
-            self.helpTestDataType(
-                "bytea", "BINARY", adodbapi.Binary(binfld), allowedReturnValues=arv
-            )
+            self.helpTestDataType("bytea", "BINARY", adodbapi.Binary(binfld))
         else:
-            self.helpTestDataType(
-                "binary(5)", "BINARY", adodbapi.Binary(binfld), allowedReturnValues=arv
-            )
-            self.helpTestDataType(
-                "varbinary(100)",
-                "BINARY",
-                adodbapi.Binary(binfld),
-                allowedReturnValues=arv,
-            )
+            self.helpTestDataType("binary(5)", "BINARY", adodbapi.Binary(binfld))
+            self.helpTestDataType("varbinary(100)", "BINARY", adodbapi.Binary(binfld))
             if self.getEngine() != "MySQL":
-                self.helpTestDataType(
-                    "image", "BINARY", adodbapi.Binary(binfld), allowedReturnValues=arv
-                )
+                self.helpTestDataType("image", "BINARY", adodbapi.Binary(binfld))
 
     def helpRollbackTblTemp(self):
         self.helpForceDropOnTblTemp()

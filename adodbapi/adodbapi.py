@@ -97,12 +97,6 @@ from System import (
 from System.Data import CommandType, ConnectionState, IsolationLevel, ParameterDirection
 from System.Globalization import CultureInfo
 
-# --- define objects to smooth out Python3000 <-> Python 2 differences
-unicodeType = str
-longType = int
-StringTypes = str
-maxint = sys.maxsize
-
 
 # -----------------  data provider selection -----------------
 class _DataProvider:
@@ -415,7 +409,7 @@ def _to_dotnet(value, adotype):
     ):
         return Array[Byte](list(bytes(value))), adc.adVarBinary, None, None
 
-    if isinstance(value, StringTypes):
+    if isinstance(value, str):
         return str(value), adotype, None, None
 
     if isinstance(value, bool):
@@ -877,7 +871,7 @@ class Connection:
         The same applies to all cursor objects trying to use the connection.
         """
         # copy the list, then close each one
-        for crsr in list(self.cursors.values())[:]:
+        for crsr in list(self.cursors.values()):
             crsr.close(dont_tell_me=True)  # close without back-link clearing
         self.messages = []
         _dispose_all(self._orphan_cmds)
