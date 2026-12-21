@@ -34,12 +34,11 @@ import sys
 import time
 import unittest
 
+import adodbapi
+import adodbapi.apibase as api
 import adodbapitestconfig as config  # run the configuration module. # will set sys.path to find correct version of adodbapi
 import setuptestframework
 import tryconnection  # in our code below, all our switches are from config.whatever
-
-import adodbapi
-import adodbapi.apibase as api
 
 
 def randomstring(length):
@@ -315,7 +314,7 @@ class CommonDBTests(unittest.TestCase):
             allowedReturnValues=[
                 "444444444444444444.00",
                 "444444444444444444,00",
-                decimal.Decimal("444444444444444444"),
+                decimal.Decimal(444444444444444444),
             ],
         )
         if self.getEngine() == "MSSQL":

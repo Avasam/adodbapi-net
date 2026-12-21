@@ -24,7 +24,7 @@ print("\nPython", sys.version)
 
 if "--help" in sys.argv:
     print(
-        """Valid command-line switches are:
+        r"""Valid command-line switches are:
     --package - create a temporary test package
     --all - run all possible tests
     --time - do time format test
