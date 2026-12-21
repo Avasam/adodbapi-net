@@ -23,17 +23,7 @@ if TYPE_CHECKING:
 
 verbose = False  # debugging flag
 
-onIronPython = True  # this package runs only on IronPython (checked in __init__.py)
-
 NullTypes = (type(None), DBNull)
-
-# --- define objects to smooth out Python3 <-> Python 2 differences
-unicodeType = str
-longType = int
-StringTypes = str
-makeByteBuffer = bytes
-memoryViewType = memoryview
-_BaseException = Exception
 
 
 # ------- Error handlers ------
@@ -51,17 +41,15 @@ def standardErrorHandler(connection, cursor, errorclass, errorvalue):
     raise errorclass(errorvalue)
 
 
-# Note: _BaseException is defined differently between Python 2 and 3
-class Error(_BaseException):
-    pass  # Exception that is the base class of all other error
-    # exceptions. You can use this to catch all errors with one
-    # single 'except' statement. Warnings are not considered
-    # errors and thus should not use this class as base. It must
-    # be a subclass of the Python StandardError (defined in the
-    # module exceptions).
+class Error(Exception):
+    """Exception that is the base class of all other error exceptions.
+
+    You can use this to catch all errors with one single 'except' statement.
+    Warnings are not considered errors and thus do not use this class as base.
+    """
 
 
-class Warning(_BaseException):
+class Warning(Exception):
     pass
 
 
@@ -157,8 +145,9 @@ class FetchFailedError(OperationalError):
 #
 # def Binary(aString):
 #     """This function constructs an object capable of holding a binary (long) string value. """
-#     b = makeByteBuffer(aString)
-#     return b
+#     return bytes(aString)
+
+
 # -----     Time converters ----------------------------------------------
 class TimeConverter:  # this is a generic time converter skeleton
     def __init__(self):  # the details will be filled in by instances
@@ -187,11 +176,8 @@ class TimeConverter:  # this is a generic time converter skeleton
         except:  # might be a tuple
             try:
                 return self.ComDateFromTuple(obj)
-            except:  # try an mxdate
-                try:
-                    return obj.COMDate()
-                except:
-                    raise ValueError(f'Cannot convert "{obj!r}" to COMdate.')
+            except:
+                raise ValueError(f'Cannot convert "{obj!r}" to COMdate.')
 
     def ComDateFromTuple(self, t, microseconds=0):
         d = datetime.date(t[0], t[1], t[2])
@@ -233,7 +219,7 @@ class TimeConverter:  # this is a generic time converter skeleton
             if isinstance(obj, datetime.date):
                 s = obj.isoformat() + " 00:00:00"  # return exact midnight
             else:
-                try:  # maybe it has a strftime method, like mx
+                try:  # datetime.time, whose isoformat takes no argument on IronPython 3.4
                     s = obj.strftime("%Y-%m-%d %H:%M:%S")
                 except AttributeError:
                     try:  # but may be time.struct_time
@@ -243,7 +229,7 @@ class TimeConverter:  # this is a generic time converter skeleton
         return s
 
 
-class pythonDateTimeConverter(TimeConverter):  # standard since Python 2.3
+class pythonDateTimeConverter(TimeConverter):
     def __init__(self):
         TimeConverter.__init__(self)
 
@@ -391,9 +377,6 @@ class DBAPITypeObject:
     def __eq__(self, other):
         return other in self.values
 
-    def __ne__(self, other):
-        return other not in self.values
-
 
 """This type object is used to describe columns in a database that are string-based (e.g. CHAR). """
 STRING = DBAPITypeObject(adoStringTypes)
@@ -416,7 +399,7 @@ OTHER = DBAPITypeObject(adoRemainingTypes)
 
 # ------- utilities for translating python data types to ADO data types ---------------------------------
 typeMap = {
-    memoryViewType: adc.adVarBinary,
+    memoryview: adc.adVarBinary,
     float: adc.adDouble,
     type(None): adc.adEmpty,
     str: adc.adBSTR,
@@ -438,7 +421,7 @@ def pyTypeToADOType(d):
         if tp in dateconverter.types:
             return adc.adDate
         #  otherwise, attempt to discern the type by probing the data object itself -- to handle duck typing
-        if isinstance(d, StringTypes):
+        if isinstance(d, str):
             return adc.adBSTR
         if isinstance(d, numbers.Integral):
             return adc.adBigInt
@@ -553,10 +536,6 @@ def cvtDecimal(variant):  # better name
     return _convertNumberWithCulture(variant, decimal.Decimal)
 
 
-def cvtNumeric(variant):  # older name - don't break old code
-    return cvtDecimal(variant)
-
-
 def cvtFloat(variant):
     return _convertNumberWithCulture(variant, float)
 
@@ -570,22 +549,6 @@ def _convertNumberWithCulture(variant, f):
             return f(europeVsUS)
         except (ValueError, TypeError, decimal.InvalidOperation):
             pass
-
-
-def cvtInt(variant):
-    return int(variant)
-
-
-def cvtLong(variant):  # only important in old versions where long and int differ
-    return int(variant)
-
-
-def cvtBuffer(variant):
-    return bytes(variant)
-
-
-def cvtUnicode(variant):
-    return str(variant)
 
 
 def identity(x):
@@ -666,12 +629,12 @@ else:
 variantConversions = MultiMap({
     adoDateTimeTypes: variantConvertDate,
     adoApproximateNumericTypes: cvtFloat,
-    adoExactNumericTypes: cvtDecimal,  # use to force decimal rather than unicode
-    adoLongTypes: cvtLong,
-    adoIntegerTypes: cvtInt,
-    adoRowIdTypes: cvtInt,
+    adoExactNumericTypes: cvtDecimal,  # use to force decimal rather than str
+    adoLongTypes: int,
+    adoIntegerTypes: int,
+    adoRowIdTypes: int,
     adoStringTypes: identity,
-    adoBinaryTypes: cvtBuffer,
+    adoBinaryTypes: bytes,
     adoRemainingTypes: cvtUnusual,
 })
 # adoRemainingTypes also lists adGUID; set it separately, since dict order is not guaranteed in IronPython

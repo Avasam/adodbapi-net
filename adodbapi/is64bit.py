@@ -26,7 +26,7 @@ def os():
         try:
             return "64" in platform.architecture()[0]  # this often works in Linux
         except:
-            return False  # is an older version of Python, assume also an older os (best we can guess)
+            return False  # best we can guess
 
 
 if __name__ == "__main__":
