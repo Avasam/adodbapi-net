@@ -52,6 +52,9 @@ Homepage = "https://github.com/vernondcole/adodbapi-net"
 "adodbapi in pywin32 (CPython)" = "https://github.com/mhammond/pywin32/tree/main/adodbapi"
 "Bug Tracker (CPython)" = "https://github.com/mhammond/pywin32/issues"
 
+[dependency-groups]
+dev = ["ruff ==0.17.*; python_version >= '3.7'"]
+
 [tool.uv]
 # Skip releases that are too new to have been vetted.
 exclude-newer = "1 week"
