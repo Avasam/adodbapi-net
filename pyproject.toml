@@ -1,0 +1,51 @@
+# Build with CPython (`python -m build`). IronPython cannot run this build: the last setuptools
+# for Python 3.4 predates pyproject.toml metadata. Its pip installs the wheel instead, so every
+# release needs the wheel as well as the sdist.
+[build-system]
+requires = ["setuptools>=77.0.3"] # the first with SPDX license expressions
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "adodbapi-net"
+dynamic = ["version"]
+description = "PEP 249 DB-API over ADO.NET, using OLE DB or ODBC, for IronPython 3 and CPython (with pythonnet)."
+readme = "README.md"
+# IronPython 3 reports itself as Python 3.4. On CPython, pythonnet sets a minimum of 3.7.
+requires-python = ">=3.4"
+license = "LGPL-2.1-or-later"
+license-files = ["license.txt"]
+authors = [
+  { name = "Henrik Ekelund" },
+  { name = "Vernon Cole", email = "vernondcole@gmail.com" },
+]
+maintainers = [{ name = "Vernon Cole", email = "vernondcole@gmail.com" }]
+keywords = ["database", "ado", "odbc", "dbapi", "db-api", "Microsoft", "SQL"]
+classifiers = [
+  "Development Status :: 5 - Production/Stable",
+  "Intended Audience :: Developers",
+  "Operating System :: Microsoft :: Windows",
+  "Programming Language :: Python",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: Implementation :: CPython",
+  "Programming Language :: Python :: Implementation :: IronPython",
+  "Programming Language :: SQL",
+  "Topic :: Software Development",
+  "Topic :: Software Development :: Libraries :: Python Modules",
+  "Topic :: Database",
+]
+# IronPython has .NET built in.
+dependencies = ["pythonnet>=3.0; platform_python_implementation != 'IronPython'"]
+
+[project.urls]
+Homepage = "https://github.com/vernondcole/adodbapi-net"
+"Bug Tracker" = "https://github.com/vernondcole/adodbapi-net/issues"
+"adodbapi 2.6.x (ADO through COM)" = "https://pypi.org/project/adodbapi/"
+"adodbapi in pywin32 (CPython)" = "https://github.com/mhammond/pywin32/tree/main/adodbapi"
+"Bug Tracker (CPython)" = "https://github.com/mhammond/pywin32/issues"
+
+[tool.setuptools]
+platforms = ["Windows"]
+packages = ["adodbapi"]
+
+[tool.setuptools.dynamic]
+version = { attr = "adodbapi.adodbapi.__version__" }
