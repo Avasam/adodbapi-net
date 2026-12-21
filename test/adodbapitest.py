@@ -1168,7 +1168,7 @@ class TestADOwithSQLServer(CommonDBTests):
             got = self.helpReadTimeColumn(crsr, "SELECT t FROM #tm WHERE n = %d" % n)
             if got is not None:
                 self.assertEqual(
-                    got, value, "got %r, description %r" % (got, crsr.description)
+                    got, value, f"got {got!r}, description {crsr.description!r}"
                 )
                 self.assertEqual(crsr.description[0][1], adodbapi.DATETIME)
         got = self.helpReadTimeColumn(
@@ -1213,7 +1213,7 @@ class TestADOwithSQLServer(CommonDBTests):
             got = self.helpReadTimeColumn(crsr, "SELECT d FROM #dto WHERE n = %d" % n)
             if got is not None:
                 self.assertEqual(
-                    got, value, "got %r, description %r" % (got, crsr.description)
+                    got, value, f"got {got!r}, description {crsr.description!r}"
                 )
                 self.assertEqual(got.utcoffset(), value.utcoffset())
                 self.assertEqual(crsr.description[0][1], adodbapi.DATETIME)

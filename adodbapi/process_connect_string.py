@@ -1,6 +1,6 @@
 """a clumsy attempt at a macro language to let the programmer execute code on the server (ex: determine 64bit)"""
 
-from . import is64bit as is64bit
+from . import is64bit
 
 
 def macro_call(macro_name, args, kwargs):
@@ -57,7 +57,7 @@ def macro_call(macro_name, args, kwargs):
             # missing, blank, or Null username
             if not "user" in kwargs or not kwargs["user"]:
                 return new_key, "Integrated Security=SSPI"
-            return new_key, "User ID=%(user)s; Password=%(password)s" % kwargs
+            return new_key, "User ID={user}; Password={password}".format(**kwargs)
 
         # helper function for testing ado operation -- undocumented
         elif macro_name == "find_temp_test_path":
@@ -68,9 +68,9 @@ def macro_call(macro_name, args, kwargs):
                 tempfile.gettempdir(), "adodbapi_test", args[1]
             )
 
-        raise ValueError("Unknown connect string macro=%s" % macro_name)
+        raise ValueError(f"Unknown connect string macro={macro_name}")
     except:
-        raise ValueError("Error in macro processing %s %s" % (macro_name, repr(args)))
+        raise ValueError(f"Error in macro processing {macro_name} {args!r}")
 
 
 def process(

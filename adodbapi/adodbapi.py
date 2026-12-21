@@ -175,7 +175,7 @@ def _import_provider(kind, env_var):
 
                 Assembly.LoadFrom(path)
         except Exception as e:
-            warnings.warn("%s: could not load %s: %s" % (env_var, path, e))
+            warnings.warn(f"{env_var}: could not load {path}: {e}")
         classes = try_import()
     return classes
 
@@ -331,8 +331,7 @@ def _error_text(exc):
         parts.append("HResult 0x%08X" % (hresult & 0xFFFFFFFF))
     for e in _provider_errors(exc):
         parts.append(
-            "SQLState %s, native error %s: %s"
-            % (
+            "SQLState {}, native error {}: {}".format(
                 getattr(e, "SQLState", "?"),
                 getattr(e, "NativeError", "?"),
                 getattr(e, "Message", ""),
@@ -359,7 +358,7 @@ def connect(*args, **kwargs):  # --> a db-api connection object
         co.connect(kwargs)
         return co
     except Exception as e:
-        message = 'Error opening connection to "%s"' % co.connection_string
+        message = f'Error opening connection to "{co.connection_string}"'
         raise api.OperationalError(_error_text(e), message)
 
 
@@ -392,15 +391,10 @@ def format_parameters(parameters, show_value=False):
     try:
         desc = []
         for p in parameters:
-            text = "Name: %s, Dir.: %s, Type: %s, Size: %s" % (
-                p.ParameterName,
-                p.Direction,
-                p.DbType,
-                p.Size,
-            )
+            text = f"Name: {p.ParameterName}, Dir.: {p.Direction}, Type: {p.DbType}, Size: {p.Size}"
             if show_value:
-                text += ', Value: "%s"' % (p.Value,)
-            text += ", Precision: %s, Scale: %s" % (p.Precision, p.Scale)
+                text += f', Value: "{p.Value}"'
+            text += f", Precision: {p.Precision}, Scale: {p.Scale}"
             desc.append(text)
         return "[" + "\n".join(desc) + "]"
     except:
@@ -427,7 +421,7 @@ def _to_dotnet(value, adotype):
         return bool(value), adc.adBoolean, None, None
 
     if isinstance(value, decimal.Decimal):
-        sign, digits, exponent = value.as_tuple()
+        _sign, digits, exponent = value.as_tuple()
         digit_count = len(digits)
         if exponent >= 0:
             precision, scale = digit_count + exponent, 0
@@ -736,8 +730,7 @@ class Connection:
         )
         if verbose:
             print(
-                '%s attempting (%s): "%s"'
-                % (version, self.data_provider.name, provider_string)
+                f'{version} attempting ({self.data_provider.name}): "{provider_string}"'
             )
         self._autocommit = bool(kwargs.get("autocommit", False))
         # A connection from the ADO.NET pool may already be dead (dropped by the server
@@ -760,8 +753,7 @@ class Connection:
                 self.connector = None
                 if attempt == 1:
                     warnings.warn(
-                        "adodbapi: the connection was dead (%s); reconnecting"
-                        % e.args[0],
+                        f"adodbapi: the connection was dead ({e.args[0]}); reconnecting",
                         RuntimeWarning,
                     )
                 else:
@@ -772,7 +764,7 @@ class Connection:
             self.paramstyle = kwargs["paramstyle"]  # let setattr do the error checking
         self.messages = []
         if verbose:
-            print("adodbapi New connection at %X" % id(self))
+            print(f"adodbapi New connection at {id(self):X}")
 
     def _connection_is_dead(self, error):
         """Did this error leave the ADO.NET connection unusable?"""
@@ -869,7 +861,7 @@ class Connection:
             pass
         self.connector.Close()
         if verbose:
-            print("adodbapi Closed connection at %X" % id(self))
+            print(f"adodbapi Closed connection at {id(self):X}")
 
     def close(self):
         """Close the connection now (rather than whenever __del__ is called).
@@ -905,7 +897,7 @@ class Connection:
         try:
             self._end_transaction(commit=True)
             if verbose > 1:
-                print("commit done on connection at %X" % id(self))
+                print(f"commit done on connection at {id(self):X}")
             if not self._autocommit:
                 self._begin_transaction()
         except Exception as e:
@@ -931,7 +923,7 @@ class Connection:
             try:
                 self._end_transaction(commit=False)
                 if verbose > 1:
-                    print("rollback done on connection at %X" % id(self))
+                    print(f"rollback done on connection at {id(self):X}")
                 if not self._autocommit:
                     self._begin_transaction()
             except Exception as e:
@@ -952,8 +944,7 @@ class Connection:
             if value not in api.accepted_paramstyles:
                 self._raiseConnectionError(
                     api.NotSupportedError,
-                    'paramstyle="%s" not in:%s'
-                    % (value, repr(api.accepted_paramstyles)),
+                    f'paramstyle="{value}" not in:{api.accepted_paramstyles!r}',
                 )
         elif name == "variantConversions":
             # make a new copy -- no changes in the default, please
@@ -972,7 +963,7 @@ class Connection:
             return self._autocommit
         else:
             raise AttributeError(
-                'no such attribute in ADO connection object as="%s"' % item
+                f'no such attribute in ADO connection object as="{item}"'
             )
 
     def cursor(self):
@@ -1002,10 +993,10 @@ class Connection:
             "Data provider errors:(%i) %s" % (len(errors), _error_text(self.last_error))
         )
         for e in errors:
-            print("Description: %s" % e.Message)
-            print("Source: %s" % e.Source)
-            print("NativeError: %s" % e.NativeError)
-            print("SQL State: %s" % e.SQLState)
+            print(f"Description: {e.Message}")
+            print(f"Source: {e.Source}")
+            print(f"NativeError: {e.NativeError}")
+            print(f"SQL State: {e.SQLState}")
 
     def _suggest_error_class(self, exc=None):
         """Introspect a data provider error and determine an appropriate error class.
@@ -1104,8 +1095,7 @@ class Cursor:
         connection._i_am_here(self)
         if verbose:
             print(
-                "%s New cursor at %X on conn %X"
-                % (version, id(self), id(self.connection))
+                f"{version} New cursor at {id(self):X} on conn {id(self.connection):X}"
             )
 
     def __iter__(self):  # [2.1 Zamarev]
@@ -1157,7 +1147,7 @@ class Cursor:
                 self.converters.append(varCon[ado_type])
             except KeyError:
                 self._raiseCursorError(
-                    api.InternalError, "Data column of Unknown ADO type=%s" % ado_type
+                    api.InternalError, f"Data column of Unknown ADO type={ado_type}"
                 )
             self.columnNames[name.lower()] = i  # columnNames lookup
 
@@ -1188,8 +1178,7 @@ class Cursor:
         if isinstance(d, int):
             d = self.description[d]
         desc = (
-            "Name= %s, Type= %s, DispSize= %s, IntSize= %s, Precision= %s, Scale= %s NullOK=%s"
-            % (
+            "Name= {}, Type= {}, DispSize= {}, IntSize= {}, Precision= {}, Scale= {} NullOK={}".format(
                 d[0],
                 adc.adTypeNames.get(d[1], str(d[1]) + " (unknown type)"),
                 d[2],
@@ -1218,7 +1207,7 @@ class Cursor:
         # this will make all future method calls on me throw an exception
         self.connection = None
         if verbose:
-            print("adodbapi Closed cursor at %X" % id(self))
+            print(f"adodbapi Closed cursor at {id(self):X}")
 
     def __del__(self):
         # Possibly on the .NET finalizer thread: queue the command for release on a user
@@ -1269,8 +1258,7 @@ class Cursor:
         except Exception as e:
             self._raiseCursorError(
                 api.DatabaseError,
-                'Error creating new command object for "%s": %s'
-                % (repr(self.commandText), _error_text(e)),
+                f'Error creating new command object for "{self.commandText!r}": {_error_text(e)}',
             )
 
     def _execute_command(self):
@@ -1280,7 +1268,7 @@ class Cursor:
         self._result_index = 0
         provider = self.connection.data_provider
         if verbose:
-            print('Executing command="%s"' % self.commandText)
+            print(f'Executing command="{self.commandText}"')
         try:
             # ----- the actual SQL is executed here ---
             reader = self.cmd.ExecuteReader()
@@ -1303,10 +1291,7 @@ class Cursor:
         except Exception as e:
             self.connection.last_error = e
             _message = _error_text(e) + "\n"
-            _message += "Command:\n%s\nParameters:\n%s" % (
-                self.commandText,
-                format_parameters(self.cmd.Parameters, True),
-            )
+            _message += f"Command:\n{self.commandText}\nParameters:\n{format_parameters(self.cmd.Parameters, True)}"
             klass = self.connection._suggest_error_class(e)
             if provider is _ODBC and "Unknown SQL type" in _error_text(e):
                 klass = api.NotSupportedError
@@ -1333,8 +1318,7 @@ class Cursor:
             ado_type = _parameter_ado_type(provider, p)
             if verbose > 2:
                 print(
-                    'Returned=Name: %s, Dir.: %s, Type: %s, Value: "%s"'
-                    % (
+                    'Returned=Name: {}, Dir.: {}, Type: {}, Value: "{}"'.format(
                         p.ParameterName,
                         p.Direction,
                         adc.adTypeNames.get(
@@ -1421,7 +1405,7 @@ class Cursor:
             )
             count = self.cmd.Parameters.Count - (1 if has_return else 0)
             call = (
-                "%s(%s)" % (procname, ", ".join(["?"] * count)) if count else procname
+                "{}({})".format(procname, ", ".join(["?"] * count)) if count else procname
             )
             self.cmd.CommandText = (
                 "{? = call %s}" if has_return else "{call %s}"
@@ -1467,7 +1451,7 @@ class Cursor:
                 )
                 self.cmd.Parameters.Add(p)
             except Exception as e:
-                _message = "Error Building Parameter %s <- %s\n" % (name, repr(value))
+                _message = f"Error Building Parameter {name} <- {value!r}\n"
                 self._raiseCursorError(api.DataError, _message + "->" + _error_text(e))
 
     def execute(self, operation, parameters=None):
@@ -1526,7 +1510,7 @@ class Cursor:
 
             Return values are not defined.
         """
-        self.messages = list()
+        self.messages = []
         total_recordcount = 0
 
         self.prepare(operation)
@@ -1552,7 +1536,7 @@ class Cursor:
         start = self.rs.position
         end = len(self.rs.rows) if not limit else min(start + limit, len(self.rs.rows))
         if start >= end:
-            return list()
+            return []
         rows = self.rs.rows[start:end]
         self.rs.position = end
         return api.SQLrows(_ColumnMajor(rows), len(rows), self)
@@ -1637,7 +1621,7 @@ class Cursor:
             if self.parameters is None:
                 ret = self.commandText
             else:
-                ret = "%s,parameters=%s" % (self.commandText, repr(self.parameters))
+                ret = f"{self.commandText},parameters={self.parameters!r}"
         except:
             ret = None
         return ret

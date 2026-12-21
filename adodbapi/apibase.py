@@ -194,7 +194,7 @@ class TimeConverter:  # this is a generic time converter skeleton
                 try:
                     return obj.COMDate()
                 except:
-                    raise ValueError('Cannot convert "%s" to COMdate.' % repr(obj))
+                    raise ValueError(f'Cannot convert "{obj!r}" to COMdate.')
 
     def ComDateFromTuple(self, t, microseconds=0):
         d = datetime.date(t[0], t[1], t[2])
@@ -243,7 +243,7 @@ class TimeConverter:  # this is a generic time converter skeleton
                     try:  # but may be time.struct_time
                         s = time.strftime("%Y-%m-%d %H:%M:%S", obj)
                     except:
-                        raise ValueError('Cannot convert "%s" to isoformat' % repr(obj))
+                        raise ValueError(f'Cannot convert "{obj!r}" to isoformat')
         return s
 
 
@@ -448,7 +448,7 @@ def pyTypeToADOType(d):
             return adc.adBigInt
         if isinstance(d, numbers.Real):
             return adc.adDouble
-        raise DataError('cannot convert "%s" (type=%s) to ADO' % (repr(d), tp))
+        raise DataError(f'cannot convert "{d!r}" (type={tp}) to ADO')
 
 
 # # # # # # # # # # # # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
@@ -485,7 +485,7 @@ def _timespan_to_python(ts):
 def _datetimeoffset_to_python(dto):
     """A .NET DateTimeOffset: an aware datetime with the same clock time and offset."""
     d = dto.DateTime
-    offset = datetime.timedelta(minutes=int(round(dto.Offset.TotalMinutes)))
+    offset = datetime.timedelta(minutes=round(dto.Offset.TotalMinutes))
     return datetime.datetime(
         d.Year,
         d.Month,
@@ -598,7 +598,7 @@ def identity(x):
 
 def cvtUnusual(variant):
     if verbose > 1:
-        sys.stderr.write("Conversion called for Unusual data=%s\n" % repr(variant))
+        sys.stderr.write(f"Conversion called for Unusual data={variant!r}\n")
     if isinstance(variant, (TimeSpan, DateTimeOffset)):
         return convertTimeValue(variant)
     if isinstance(variant, DateTime):  # COMdate or System.Date
@@ -700,9 +700,9 @@ class SQLrow:  # a single database row
             # extension row[columnName] designation
             return self._getValue(self.rows.columnNames[key.lower()])
         except (KeyError, TypeError):
-            er, st, tr = sys.exc_info()
+            er, _st, tr = sys.exc_info()
             raise er(
-                'No such key as "%s" in %s' % (repr(key), self.__repr__())
+                f'No such key as "{key!r}" in {self.__repr__()}'
             ).with_traceback(tr)
 
     def __iter__(self):
@@ -713,7 +713,7 @@ class SQLrow:  # a single database row
             yield self._getValue(n)
 
     def __repr__(self):  # create a human readable representation
-        taglist = sorted(list(self.rows.columnNames.items()), key=lambda x: x[1])
+        taglist = sorted(self.rows.columnNames.items(), key=lambda x: x[1])
         s = "<SQLrow={"
         for name, i in taglist:
             s += name + ":" + repr(self._getValue(i)) + ", "
@@ -765,7 +765,7 @@ class SQLrows:
                 try:
                     j = self.columnNames[j.lower()]  # convert named column to numeric
                 except KeyError:
-                    raise KeyError('adodbapi: no such column name as "%s"' % repr(j))
+                    raise KeyError(f'adodbapi: no such column name as "{j!r}"')
             v = self.ado_results[j, i]  # retrieve from two-dimensional array
             if self.converters is NotImplemented:
                 return v
@@ -852,7 +852,7 @@ def changeFormatToQmark(
                             s, chunk = sp[1].split(")s", 1)  # find the ')s'
                         except ValueError:
                             raise ProgrammingError(
-                                'Pyformat SQL has incorrect format near "%s"' % chunk
+                                f'Pyformat SQL has incorrect format near "{chunk}"'
                             )
                         outparams.append(s)
                         outOp += "?"  # put in the Qmark
