@@ -11,6 +11,7 @@ ipy32.exe or ipy.exe; the CPython running this script may differ). Adapted from 
 32-bit Python: Access uses Microsoft.Jet.OLEDB.4.0, which ships with Windows.
 Both: MariaDB Connector/ODBC of the same bitness, for the MariaDB server the tests use.
     (MySQL Connector/ODBC against MariaDB dropped connections now and then.)
+    The 3.1 series: 3.2.11 returns REAL (DOUBLE) values rounded to 6 significant digits.
 """
 
 from __future__ import annotations
@@ -27,15 +28,15 @@ ACE_URL = "https://download.microsoft.com/download/3/5/C/35C84C36-661A-44E6-9324
 ACE_SHA256 = "04e96c9f1a1f7d251a88aececf1dc10ff65950392787427c00814a43308003de"
 ACE_PROVIDERS = ("Microsoft.ACE.OLEDB.16.0", "Microsoft.ACE.OLEDB.12.0")
 
-MARIADB_ODBC = "https://dlm.mariadb.com/Connectors/odbc/connector-odbc-3.2.11"
+MARIADB_ODBC = "https://dlm.mariadb.com/Connectors/odbc/connector-odbc-3.1.25"
 MARIADB_ODBC_MSI = {  # bitness: (URL, SHA-256 from MariaDB's checksums/sha256sums.txt)
     "64": (
-        MARIADB_ODBC + "/windows-amd64/mariadb-connector-odbc-3.2.11-winamd64.msi",
-        "d23c5014a4290b4b64bd798c1902744a65f6ae2739e0542aed27feceab939341",
+        MARIADB_ODBC + "/windows-amd64/mariadb-connector-odbc-3.1.25-winamd64.msi",
+        "651425436d4eddff155b0cc2434ec1b1b6afd606d22cd9b210a090fa9811d3e1",
     ),
     "32": (
-        MARIADB_ODBC + "/windows-x86/mariadb-connector-odbc-3.2.11-winx86.msi",
-        "cd39b7966e99c46a820f34bb3f735aac99b8c494da3cb2d7112755247fb86aad",
+        MARIADB_ODBC + "/windows-x86/mariadb-connector-odbc-3.1.25-winx86.msi",
+        "c2f5565fea29d37ca18818347196e6ebd94f032595d6b978d40ac414d4f8c3ed",
     ),
 }
 
