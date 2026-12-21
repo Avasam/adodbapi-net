@@ -32,11 +32,6 @@ makeByteBuffer = bytes
 memoryViewType = memoryview
 _BaseException = Exception
 
-try:  # jdhardy -- handle bytes under IronPython & Py3
-    bytes
-except NameError:
-    bytes = str  # define it for old Pythons
-
 
 # ------- Error handlers ------
 def standardErrorHandler(connection, cursor, errorclass, errorvalue):
@@ -105,7 +100,6 @@ class FetchFailedError(OperationalError):
     failed due to a connection being closed or there is no record set
     returned. (Non-standard, added especially for django)
     """
-
 
 
 # # # # # ----- Type Objects and Constructors ----- # # # # #
@@ -230,9 +224,8 @@ class TimeConverter:  # this is a generic time converter skeleton
             s = obj.isoformat(" ")
             if isinstance(obj, datetime.datetime) and obj.microsecond:
                 # providers reject six decimal places
-                s = obj.replace(microsecond=0).isoformat(" ") + ".%03d" % (
-                    obj.microsecond // 1000
-                )
+                milliseconds = obj.microsecond // 1000
+                s = obj.replace(microsecond=0).isoformat(" ") + f".{milliseconds:03d}"
         except (TypeError, AttributeError):
             if isinstance(obj, datetime.date):
                 s = obj.isoformat() + " 00:00:00"  # return exact midnight
@@ -688,10 +681,7 @@ class SQLrow:  # a single database row
 
     def __getitem__(self, key):  # used for row[key] type of value access
         if isinstance(key, int):  # normal row[1] designation
-            try:
-                return self._getValue(key)
-            except IndexError:
-                raise
+            return self._getValue(key)
         if isinstance(key, slice):
             indices = key.indices(self.rows.numberOfColumns)
             vl = [self._getValue(i) for i in range(*indices)]
@@ -701,9 +691,9 @@ class SQLrow:  # a single database row
             return self._getValue(self.rows.columnNames[key.lower()])
         except (KeyError, TypeError):
             er, _st, tr = sys.exc_info()
-            raise er(
-                f'No such key as "{key!r}" in {self.__repr__()}'
-            ).with_traceback(tr)
+            raise er(f'No such key as "{key!r}" in {self.__repr__()}').with_traceback(
+                tr
+            )
 
     def __iter__(self):
         return iter(self.__next__())

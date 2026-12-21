@@ -39,11 +39,14 @@ import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 
-import adodbapi
-import adodbapi.apibase as api
 import adodbapitestconfig as config  # run the configuration module. # will set sys.path to find correct version of adodbapi
 import setuptestframework
 import tryconnection  # in our code below, all our switches are from config.whatever
+
+# adodbapitestconfig must be imported first: it puts the adodbapi under test on sys.path
+# isort: split
+import adodbapi
+import adodbapi.apibase as api
 
 
 def randomstring(length):
@@ -1165,7 +1168,7 @@ class TestADOwithSQLServer(CommonDBTests):
             ],
         )
         for n, value in enumerate(values):
-            got = self.helpReadTimeColumn(crsr, "SELECT t FROM #tm WHERE n = %d" % n)
+            got = self.helpReadTimeColumn(crsr, f"SELECT t FROM #tm WHERE n = {n}")
             if got is not None:
                 self.assertEqual(
                     got, value, f"got {got!r}, description {crsr.description!r}"
@@ -1210,7 +1213,7 @@ class TestADOwithSQLServer(CommonDBTests):
             ],
         )
         for n, value in enumerate(values):
-            got = self.helpReadTimeColumn(crsr, "SELECT d FROM #dto WHERE n = %d" % n)
+            got = self.helpReadTimeColumn(crsr, f"SELECT d FROM #dto WHERE n = {n}")
             if got is not None:
                 self.assertEqual(
                     got, value, f"got {got!r}, description {crsr.description!r}"
