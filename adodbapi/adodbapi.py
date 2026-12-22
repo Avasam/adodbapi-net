@@ -35,16 +35,27 @@ so rowcount is exact, several cursors can be open on one connection, and nextset
 
 import atexit
 import collections
-import copy
 import datetime
 import decimal
+import numbers
 import os
 import re
 import sys
 import warnings
 import weakref
+from typing import TYPE_CHECKING, Any, Callable
 
 from . import ado_consts as adc, apibase as api, process_connect_string
+
+if TYPE_CHECKING:
+    from System.Data.Common import DbCommand, DbConnection, DbParameter
+    from typing_extensions import Literal, Protocol
+
+    class _CommandBuilder(Protocol):
+        """OleDbCommandBuilder or OdbcCommandBuilder: DeriveParameters is static on each
+        of them, not on their base class DbCommandBuilder."""
+
+        def DeriveParameters(self, command: DbCommand) -> None: ...
 
 
 def _installed_version():
@@ -104,17 +115,24 @@ class _DataProvider:
     type codes map to ADO type codes (which adodbapi uses for conversions and type objects)."""
 
     def __init__(
-        self, name, connection, command, parameter, builder, type_enum, to_ado
-    ):
+        self,
+        name: str,
+        connection: "Callable[[str], DbConnection]",
+        command: "Callable[[str, DbConnection], DbCommand]",
+        parameter: "Callable[[], DbParameter]",
+        builder: "_CommandBuilder",
+        type_enum: "type[Enum]",
+        to_ado: "Mapping[int, int] | None",
+    ) -> None:
         self.name = name
         self.Connection = connection
         self.Command = command
         self.Parameter = parameter
         self.CommandBuilder = builder
         self.type_enum = type_enum
-        # {provider type code: ADO type code}, or None for identity
         self._to_ado = to_ado
-        self._from_ado = {}
+        """`{provider type code: ADO type code}`, or `None` for identity"""
+        self._from_ado: "dict[int, int]" = {}
         if to_ado:
             for code, ado in to_ado.items():
                 self._from_ado.setdefault(ado, code)
@@ -417,6 +435,8 @@ def _to_dotnet(value, adotype):
 
     if isinstance(value, decimal.Decimal):
         _sign, digits, exponent = value.as_tuple()
+        if isinstance(exponent, str):  # "F", "n" or "N"
+            raise api.DataError(f"{value} cannot be sent as an exact number")
         digit_count = len(digits)
         if exponent >= 0:
             precision, scale = digit_count + exponent, 0
@@ -515,9 +535,12 @@ def _make_parameter(
         adotype = adc.adVarWChar
     elif adotype == adc.adBigInt and provider is _ODBC:
         # some ODBC drivers (Access) do not implement SQL_BIGINT parameters: send it as NUMERIC
+        assert isinstance(value, numbers.Integral)  # the only values sent as adBigInt
         net_value = SystemDecimal(net_value)
         adotype, precision, scale = adc.adNumeric, len(str(abs(int(value)))), 0
     if decimal_as_text and adotype in (adc.adDecimal, adc.adNumeric):
+        # the only values sent as exact numbers
+        assert isinstance(value, (decimal.Decimal, numbers.Integral))
         exact = (
             value if isinstance(value, decimal.Decimal) else decimal.Decimal(int(value))
         )
@@ -528,11 +551,10 @@ def _make_parameter(
             None,
         )
     _set_parameter_type(provider, p, adotype)
-    if precision is not None:
-        p.Precision = min(precision, 255)
+    if scale is not None:
+        if precision is not None:  # None for the fractional seconds of a timestamp
+            p.Precision = min(precision, 255)
         p.Scale = min(scale, 255)
-    elif scale is not None:  # fractional seconds of a timestamp
-        p.Scale = scale
     p.Value = net_value
     return p
 
@@ -544,14 +566,14 @@ _ODBC_UNKNOWN_TYPE_HINT = (
 )
 
 
-def _set_parameter_type(provider, p, adotype):
+def _set_parameter_type(provider: _DataProvider, p, adotype):
     if provider is _OLEDB:
         p.OleDbType = provider.parameter_type(adotype)
     else:
         p.OdbcType = provider.parameter_type(adotype)
 
 
-def _parameter_ado_type(provider, p):
+def _parameter_ado_type(provider: _DataProvider, p):
     if provider is _OLEDB:
         return provider.ado_type(p.OleDbType)
     return provider.ado_type(p.OdbcType)
@@ -560,21 +582,21 @@ def _parameter_ado_type(provider, p):
 class _ColumnMajor:
     """Rows read from a data reader, indexed [column, row] like the array ADO's GetRows returned."""
 
-    def __init__(self, rows):
+    def __init__(self, rows) -> None:
         self.rows = rows
 
     def __getitem__(self, item):
         column, row = item
         return self.rows[row][column]
 
-    def __len__(self):
+    def __len__(self) -> int:
         return len(self.rows)
 
 
 class _ResultSet:
     """One result set read completely from an ADO.NET data reader."""
 
-    def __init__(self, columns, rows):
+    def __init__(self, columns, rows) -> None:
         # list of (name, ADO type, size, precision, scale, null_ok)
         self.columns = columns
         self.rows = rows  # list of tuples of .NET values
@@ -690,29 +712,41 @@ class Connection:
         "Return a reference to the DBAPI module for this Connection."
         return api
 
-    def __init__(self):  # now define the instance attributes
-        # the ADO.NET connection (OleDbConnection or OdbcConnection)
-        self.connector = None
-        self.data_provider = None
+    def __init__(self) -> None:  # now define the instance attributes
+        # Let it error if a connection is used before calling connect or after calling close
+        self.connector: DbConnection = None  # type: ignore[assignment]
+        """The ADO.NET connection (OleDbConnection or OdbcConnection)"""
+        # Let it error if a connection is used before calling connect
+        self.data_provider: _DataProvider = None  # type: ignore[assignment]
         self.paramstyle = api.paramstyle
         self.supportsTransactions = False
         self.connection_string = ""
-        self.cursors = weakref.WeakValueDictionary()
-        self._orphan_cmds = collections.deque()  # commands of cursors dropped unclosed
+        self.cursors: weakref.WeakValueDictionary[int, Cursor] = (
+            weakref.WeakValueDictionary()
+        )
+        self._orphan_cmds: collections.deque[DbCommand] = collections.deque()
+        """Commands of cursors dropped unclosed"""
         self.dbms_name = ""
-        self._jet = False  # the database is Jet/ACE (Access)
-        # send exact numbers as text (see _make_parameter)
+        self._jet = False
+        """The database is Jet/ACE (Access)"""
         self._decimal_as_text = False
-        # send aware datetimes as text (see _make_parameter)
+        """Send exact numbers as text (see _make_parameter)"""
         self._offset_as_text = False
+        """Send aware datetimes as text (see _make_parameter)"""
         self.dbms_version = ""
-        self.errorhandler = None  # use the standard error handler for this instance
+        self.errorhandler: "Callable[[Connection, Cursor | None, type[api.Error], object], object] | None" = (
+            # Use the standard error handler for this instance
+            None
+        )
         self.transaction_level = 0  # 0 == Not in a transaction, at the top level
-        self.transaction = None  # the open ADO.NET transaction, if any
-        self.last_error = None  # the last ADO.NET exception seen, for printADOerrors()
+        self.transaction = None
+        """The open ADO.NET transaction, if any"""
+        self.last_error: "Exception | None" = None
+        """The last ADO.NET exception seen, for printADOerrors()"""
         self._autocommit = False
+        self.messages: "list[tuple[type[api.Error], object]]" = []
 
-    def connect(self, kwargs):
+    def connect(self, kwargs) -> None:
         if verbose > 9:
             print("kwargs=", repr(kwargs))
         try:
@@ -750,7 +784,8 @@ class Connection:
                     self.connector.Close()
                 except Exception:
                     pass
-                self.connector = None
+                # Let it error if a connection is used before a successful connect
+                self.connector = None  # type: ignore[assignment]
                 if attempt == 1:
                     warnings.warn(
                         f"adodbapi: the connection was dead ({e.args[0]}); reconnecting",
@@ -761,7 +796,7 @@ class Connection:
                         api.OperationalError, "The connection failed: " + e.args[0]
                     )
         if "paramstyle" in kwargs:
-            self.paramstyle = kwargs["paramstyle"]  # let setattr do the error checking
+            self.paramstyle = kwargs["paramstyle"]  # the setter checks it
         self.messages = []
         if verbose:
             print(f"adodbapi New connection at {id(self):X}")
@@ -863,7 +898,7 @@ class Connection:
         if verbose:
             print(f"adodbapi Closed connection at {id(self):X}")
 
-    def close(self):
+    def close(self) -> None:
         """Close the connection now (rather than whenever __del__ is called).
 
         The connection will be unusable from this point forward;
@@ -881,9 +916,10 @@ class Connection:
         except Exception as e:
             self._raiseConnectionError(api.InternalError, _error_text(e))
 
-        self.connector = None  # v2.4.2.2 fix subtle timeout bug
+        # Let it error if a connection is used before after calling close
+        self.connector = None  # type: ignore[assignment] # v2.4.2.2 fix subtle timeout bug
 
-    def commit(self):
+    def commit(self) -> None:
         """Commit any pending transaction to the database.
 
         Note that if the database supports an auto-commit feature,
@@ -929,48 +965,77 @@ class Connection:
             except Exception as e:
                 self._raiseConnectionError(api.ProgrammingError, _error_text(e))
 
-    def __setattr__(self, name, value):
-        if name == "autocommit":  # extension: allow user to turn autocommit on or off
-            if self.supportsTransactions:
-                object.__setattr__(self, "_autocommit", bool(value))
-                try:
-                    self._rollback()  # must clear any outstanding transactions
-                    if not value and self.transaction is None:
-                        self._begin_transaction()
-                except:
-                    pass
-            return
-        elif name == "paramstyle":
-            if value not in api.accepted_paramstyles:
-                self._raiseConnectionError(
-                    api.NotSupportedError,
-                    f'paramstyle="{value}" not in:{api.accepted_paramstyles!r}',
-                )
-        elif name == "variantConversions":
-            # make a new copy -- no changes in the default, please
-            value = copy.copy(value)
-        object.__setattr__(self, name, value)
+    @property
+    def rollback(self) -> Callable[[], None]:
+        """The rollback method, only when the database supports transactions.
 
-    def __getattr__(self, item):
-        if item == "rollback":
-            # the rollback method only appears if the database supports transactions
-            if self.supportsTransactions:
-                # return the rollback method so the caller can execute it.
-                return self._rollback
-            else:
-                raise AttributeError("this data provider does not support Rollback")
-        elif item == "autocommit":
-            return self._autocommit
-        else:
-            raise AttributeError(
-                f'no such attribute in ADO connection object as="{item}"'
+        Otherwise there is no such attribute (AttributeError), so `hasattr(connection, "rollback")`
+        tells whether the database supports transactions.
+        """
+        if not self.supportsTransactions:
+            raise AttributeError("this data provider does not support Rollback")
+        return self._rollback
+
+    @property
+    def autocommit(self) -> bool:
+        """Whether each operation is committed as it runs (extension).
+
+        Changing it rolls back any pending transaction.
+        Setting it has no effect if the database does not support transactions.
+        """
+        return self._autocommit
+
+    @autocommit.setter
+    def autocommit(self, value: bool) -> None:
+        if not self.supportsTransactions:
+            return
+        # Coercion redundant, kept for backwards compatibility
+        self._autocommit = bool(value)
+        try:
+            self._rollback()  # must clear any outstanding transactions
+            if not value and self.transaction is None:
+                self._begin_transaction()
+        except:
+            pass
+
+    @property
+    def paramstyle(self) -> "api.ParamStyle":
+        """The paramstyle of this connection's new cursors, one of `api.accepted_paramstyles`."""
+        return self._paramstyle
+
+    @paramstyle.setter
+    def paramstyle(self, value: "api.ParamStyle"):
+        if value not in api.accepted_paramstyles:
+            self._raiseConnectionError(
+                api.NotSupportedError,
+                f'paramstyle="{value}" not in: {api.accepted_paramstyles!r}',
             )
+        # An errorhandler that does not raise lets the value through
+        self._paramstyle: "api.ParamStyle" = value
+
+    @property
+    def variantConversions(self) -> "api.MultiMap[Callable[[Any], object]]":
+        """This connection's own conversion functions, used instead of `api.variantConversions`.
+
+        AttributeError until it is set. Setting it stores a copy, so the mapping
+        assigned is never changed. Delete it to go back to the module's conversions.
+        """
+        return self._variantConversions
+
+    @variantConversions.setter
+    def variantConversions(
+        self, value: "Mapping[int, Callable[[Any], object]]"
+    ) -> None:
+        self._variantConversions = api.MultiMap(value)
+
+    @variantConversions.deleter
+    def variantConversions(self) -> None:
+        del self._variantConversions
 
     def cursor(self):
         "Return a new Cursor Object using the connection."
         self.messages = []
-        c = Cursor(self)
-        return c
+        return Cursor(self)
 
     def _i_am_here(self, crsr):
         "message from a new cursor proclaiming its existence"
@@ -984,7 +1049,7 @@ class Connection:
         except:
             pass
 
-    def printADOerrors(self):
+    def printADOerrors(self) -> None:
         """Print the details of the last data provider error."""
         if self.last_error is None:
             return
@@ -1011,7 +1076,7 @@ class Connection:
                 return api.IntegrityError
         return api.DatabaseError
 
-    def __del__(self):
+    def __del__(self) -> None:
         # IronPython runs this on the .NET finalizer thread, at the same time as the
         # program's own threads, and CPython may run it from any thread's garbage
         # collection: calling into the driver from here (rollback, Close) can corrupt a
@@ -1020,13 +1085,15 @@ class Connection:
         # user thread (closing an ADO.NET connection rolls back an open transaction);
         # on IronPython only drop the reference (see _orphans).
         if not _queue_dropped:
-            self.connector = None
+            # Only drop the reference: no driver call on the finalizer thread
+            self.connector = None  # type: ignore[assignment]
             return
         orphans = getattr(self, "_orphan_cmds", None)
         if orphans:
             _orphans.extend(orphans)
             orphans.clear()
-        connector, self.connector = getattr(self, "connector", None), None
+        # Only drop the reference: no driver call on the finalizer thread
+        connector, self.connector = getattr(self, "connector", None), None  # type: ignore[assignment]
         if connector is not None:
             _orphans.append(connector)
 
@@ -1071,20 +1138,28 @@ class Cursor:
     ## errorhandler...
     ##   allows the programmer to override the connection's default error handler
 
-    def __init__(self, connection):
+    def __init__(self, connection: Connection) -> None:
         self.command = None
-        self._ado_prepared = False
-        self.messages = []
-        self.connection = connection
-        self.paramstyle = connection.paramstyle  # used for overriding the paramstyle
-        self._parameter_names = []
-        self.cmd = None  # the ADO.NET command last executed
-        self.rs = None  # the current result set (a _ResultSet), or None
-        self._results = []  # all result sets of the last command
+        self._ado_prepared: 'bool | Literal["setup"]' = False
+        self.messages: "list[tuple[type[api.Error], object]]" = []
+        self.connection: Connection = connection
+        self.paramstyle = connection.paramstyle
+        """Used for overriding the paramstyle"""
+        self._parameter_names: list[str] = []
+        self.recordset_is_remote = False
+        # None until _new_command, and after close. Let it error if used then
+        self.cmd: "DbCommand" = None  # type: ignore[assignment]
+        """The ADO.NET command last executed"""
+        self.rs = None
+        """The ADO recordset for this cursor"""
+        self._results: list[_ResultSet] = []
+        """All result sets of the last command"""
         self._result_index = 0
         self.recordset_format = api.RS_ARRAY
-        self.converters = []  # conversion function for each column
-        self.columnNames = {}  # names of columns {lowercase name : number,...}
+        self.converters: list[Callable[[object], object]] = []
+        """Conversion function for each column"""
+        self.columnNames: dict[str, int] = {}
+        """Names of columns {lowercase name : number,...}"""
         self.numberOfColumns = 0
         self._description = None
         self.rowcount = -1
@@ -1099,7 +1174,7 @@ class Cursor:
     def __iter__(self):  # [2.1 Zamarev]
         return iter(self.fetchone, None)  # [2.1 Zamarev]
 
-    def prepare(self, operation):
+    def prepare(self, operation) -> None:
         self.command = operation
         self._description = None
         self._ado_prepared = "setup"
@@ -1124,7 +1199,7 @@ class Cursor:
             eh = api.standardErrorHandler
         eh(self.connection, self, errorclass, errorvalue)
 
-    def build_column_info(self, result_set):
+    def build_column_info(self, result_set) -> None:
         self.converters = []  # conversion function for each column
         self.columnNames = {}  # names of columns {lowercase name : number,...}
         self._description = None
@@ -1163,16 +1238,16 @@ class Cursor:
             self._makeDescriptionFromRS()
         return self._description
 
-    def __getattr__(self, item):
-        if item == "description":
-            return self.get_description()
-        # may get here on Remote attribute calls for existing attributes
-        object.__getattribute__(self, item)
+    @property
+    def description(self):
+        return self.get_description()
 
     def format_description(self, d):
         """Format db_api description tuple for printing."""
         if self.description is None:
             self._makeDescriptionFromRS()
+        if self.description is None:
+            return "None"
         if isinstance(d, int):
             d = self.description[d]
         desc = "Name= {}, Type= {}, DispSize= {}, IntSize= {}, Precision= {}, Scale= {} NullOK={}".format(
@@ -1186,7 +1261,7 @@ class Cursor:
         )
         return desc
 
-    def close(self, dont_tell_me=False):
+    def close(self, dont_tell_me=False) -> None:
         """Close the cursor now (rather than whenever __del__ is called).
         The cursor will be unusable from this point forward; an Error (or subclass)
         exception will be raised if any operation is attempted with the cursor.
@@ -1200,16 +1275,15 @@ class Cursor:
         if not dont_tell_me:
             # take me off the connection's cursors list
             self.connection._i_am_closing(self)
-        # this will make all future method calls on me throw an exception
-        self.connection = None
+        self.connection = None  # type: ignore[assignment]  # this will make all future method calls on me throw an exception
         if verbose:
             print(f"adodbapi Closed cursor at {id(self):X}")
 
-    def __del__(self):
+    def __del__(self) -> None:
         # Possibly on the .NET finalizer thread: queue the command for release on a user
         # thread, without calling the driver (see Connection.__del__), then do the
         # Python-side cleanup.
-        cmd, self.cmd = getattr(self, "cmd", None), None
+        cmd, self.cmd = getattr(self, "cmd", None), None  # type: ignore[assignment]
         if cmd is not None and _queue_dropped:
             conn = getattr(self, "connection", None)
             if conn is not None and conn.connector is not None:
@@ -1228,7 +1302,7 @@ class Cursor:
         Left to the garbage collector, the statement is freed on the finalizer thread,
         possibly while this connection is running another command, which some ODBC
         drivers (MySQL Connector/ODBC) do not survive."""
-        cmd, self.cmd = self.cmd, None
+        cmd, self.cmd = self.cmd, None  # type: ignore[assignment]
         if cmd is not None:
             try:
                 cmd.Dispose()
@@ -1347,11 +1421,23 @@ class Cursor:
         Extension: A "return_value" property may be set on the
         cursor if the sproc defines an integer return value.
         """
+        if self.connection is None:
+            self._raiseCursorError(
+                api.InterfaceError, "callproc() on a closed cursor: create a new cursor"
+            )
+            return []
+        if self.connection.connector is None:
+            self._raiseCursorError(
+                api.InterfaceError,
+                "callproc() on a connection that is not open: it was closed, or connect() was never called",
+            )
+            return []
+        provider = self.connection.data_provider
+
         self._parameter_names = []
         self.parameters = parameters
         if parameters is None:
             parameters = []
-        provider = self.connection.data_provider
         self.commandText = procname
         self._new_command(command_type=CommandType.StoredProcedure)
 
@@ -1451,7 +1537,7 @@ class Cursor:
                 _message = f"Error Building Parameter {name} <- {value!r}\n"
                 self._raiseCursorError(api.DataError, _message + "->" + _error_text(e))
 
-    def execute(self, operation, parameters=None):
+    def execute(self, operation, parameters=None) -> None:
         """Prepare and execute a database operation (query or command).
 
         Parameters may be provided as sequence or mapping and will be bound to variables in the operation.
@@ -1501,7 +1587,7 @@ class Cursor:
             print("Params=", format_parameters(self.cmd.Parameters, True))
         self._execute_command()
 
-    def executemany(self, operation, seq_of_parameters):
+    def executemany(self, operation, seq_of_parameters) -> None:
         """Prepare a database operation (query or command)
         and then execute it against all parameter sequences or mappings found in the sequence seq_of_parameters.
 
@@ -1584,7 +1670,7 @@ class Cursor:
         self.messages = []
         return self._fetch()
 
-    def nextset(self):
+    def nextset(self) -> "bool | None":
         """Skip to the next available recordset, discarding any remaining rows from the current recordset.
 
         If there are no more sets, the method returns None. Otherwise, it returns a true
@@ -1607,10 +1693,10 @@ class Cursor:
         self.build_column_info(self._results[self._result_index])
         return True
 
-    def setinputsizes(self, sizes):
+    def setinputsizes(self, sizes) -> None:
         pass
 
-    def setoutputsize(self, size, column=None):
+    def setoutputsize(self, size, column=None) -> None:
         pass
 
     def _last_query(self):  # let the programmer see what query we actually used

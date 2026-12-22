@@ -155,19 +155,19 @@ SQL_HOST_NODE = env("MSSQL_HOST", r"(localdb)\MSSQLLocalDB")
 LOCALDB = SQL_HOST_NODE.lower().startswith("(localdb)")
 
 
-def localdb_installed():
+def localdb_installed() -> bool:
     """Is SQL Server LocalDB installed on this computer?"""
-    try:
-        import winreg
+    if sys.platform != "win32":
+        return False
 
-        key = winreg.OpenKey(
+    import winreg
+
+    try:
+        with winreg.OpenKey(
             winreg.HKEY_LOCAL_MACHINE,
             r"SOFTWARE\Microsoft\Microsoft SQL Server Local DB\Installed Versions",
-        )
-        try:
+        ) as key:
             return winreg.QueryInfoKey(key)[0] > 0
-        finally:
-            winreg.CloseKey(key)
     except Exception:
         return False
 
@@ -195,7 +195,7 @@ if doAccessTest:
         c["provider"] = access_provider
 
     # ;Mode=ReadWrite;Persist Security Info=False;Jet OLEDB:Bypass UserInfo Validation=True"
-    connStrAccess = "Provider=%(provider)s;Data Source=%(mdb)s"
+    connStr = "Provider=%(provider)s;Data Source=%(mdb)s"
     if "--odbc" in sys.argv:
         # ExtendedAnsiSQL=1 lets the ODBC driver accept SQL-92 DDL, as OLE DB does
         c.pop("macro_is64bit", None)
@@ -205,10 +205,10 @@ if doAccessTest:
             "Microsoft Access Driver (*.mdb, *.accdb)",  # 64 bit driver (ACE)
             "Microsoft Access Driver (*.mdb)",  # 32 bit driver (Jet)
         ]
-        connStrAccess = "Driver={%(driver)s};Dbq=%(mdb)s;ExtendedAnsiSQL=1"
+        connStr = "Driver={%(driver)s};Dbq=%(mdb)s;ExtendedAnsiSQL=1"
     print("    ...Testing ACCESS connection to {} file...".format(c["mdb"]))
     doAccessTest, connStrAccess, dbAccessconnect = tryconnection.try_connection(
-        verbose, connStrAccess, 10, **c
+        verbose, connStr, 10, **c
     )
 
 if doSqlServerTest:

@@ -7,6 +7,16 @@ docstring-code-format = true
 preview = true # Until hug-parenthesis is part of non-preview formatting
 
 [lint]
+extend-select = [
+  # Type annotation best practices.
+  "PYI", # flake8-pyi
+
+  # Helps prevent circular imports and other unneeded imports
+  "TC", # flake8-type-checking
+
+  # Tests use unittest, prefer its assertion methods over bare assert
+  "S101", # assert
+]
 extend-ignore = [
   # IronPython has no `from __future__ import annotations`
   "FA", # flake8-future-annotations
@@ -20,6 +30,8 @@ extend-ignore = [
   "E722", # bare-except
   # TODO: Consider logging, or doing something with, the currently silenced exception
   "S110", # try-except-pass
+  # No such concerns for stdlib
+  "TC003", # typing-only-standard-library-import
 ]
 
 [lint.per-file-ignores]
