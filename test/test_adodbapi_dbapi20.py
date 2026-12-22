@@ -107,17 +107,17 @@ class test_adodbapi(dbapi20.DatabaseAPI20Test):
     # pytest-run-parallel runs the same test in several threads at once, between a single setUp and tearDown.
     # Each thread needs its own tables, so these can't be constants like in the base class.
     @property
-    def table_prefix(self):
+    def table_prefix(self):  # type: ignore[override]
         prefix = f"dbapi20test_{threading.get_ident()}_"
         self._used_prefixes.add(prefix)
         return prefix
 
     @property
-    def ddl1(self):
+    def ddl1(self):  # type: ignore[override]
         return f"create table {self.table_prefix}booze (name varchar(20))"
 
     @property
-    def ddl2(self):
+    def ddl2(self):  # type: ignore[override]
         return f"create table {self.table_prefix}barflys (name varchar(20), drink varchar(30))"
 
     def getTestMethodName(self):
@@ -202,6 +202,8 @@ class test_adodbapi(dbapi20.DatabaseAPI20Test):
 
             cur.callproc(f"{self.table_prefix}deleteme")
             numberofrows = cur.fetchone()
+            if not isinstance(numberofrows, adodbapi.apibase.SQLrow):
+                self.fail("fetchone returned no row")
             self.assertEqual(numberofrows[0], 6)
             self.assertTrue(cur.nextset())
             names = cur.fetchall()

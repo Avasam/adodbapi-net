@@ -64,7 +64,9 @@ def makelocaldb(server, database):
     try:
         crsr = conn.cursor()
         crsr.execute("SELECT DB_ID(?)", [database])
-        if crsr.fetchone()[0] is None:
+        row = crsr.fetchone()
+        assert row is not None  # noqa: S101 # Not in a test class
+        if row[0] is None:
             print(f"    ...Creating database {database} on {server}")
             crsr.execute("CREATE DATABASE [{}]".format(database.replace("]", "]]")))
     finally:

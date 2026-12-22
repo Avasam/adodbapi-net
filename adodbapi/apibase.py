@@ -12,13 +12,26 @@ import re
 import sys
 import time
 from collections.abc import Iterable, Mapping
-from typing import TYPE_CHECKING, TypeVar
+from typing import (
+    TYPE_CHECKING,
+    Any,
+    Callable,
+    NoReturn,
+    SupportsIndex,
+    TypeVar,
+    overload,
+)
 
 from System import DateTime, DateTimeOffset, DBNull, TimeSpan
 
 from . import ado_consts as adc
 
 if TYPE_CHECKING:
+    from typing_extensions import Literal
+
+    from adodbapi.adodbapi import Cursor
+
+    ParamStyle = Literal["qmark", "named", "format", "pyformat", "dynamic"]
     _V = TypeVar("_V")
 
 verbose = False  # debugging flag
@@ -27,7 +40,7 @@ NullTypes = (type(None), DBNull)
 
 
 # ------- Error handlers ------
-def standardErrorHandler(connection, cursor, errorclass, errorvalue):
+def standardErrorHandler(connection, cursor, errorclass, errorvalue) -> NoReturn:
     err = (errorclass, errorvalue)
     try:
         connection.messages.append(err)
@@ -150,7 +163,7 @@ class FetchFailedError(OperationalError):
 
 # -----     Time converters ----------------------------------------------
 class TimeConverter:  # this is a generic time converter skeleton
-    def __init__(self):  # the details will be filled in by instances
+    def __init__(self) -> None:  # the details will be filled in by instances
         self._ordinal_1899_12_31 = datetime.date(1899, 12, 31).toordinal() - 1
         # Use cls.types to compare if an input parameter is a datetime
         self.types = {
@@ -230,7 +243,7 @@ class TimeConverter:  # this is a generic time converter skeleton
 
 
 class pythonDateTimeConverter(TimeConverter):
-    def __init__(self):
+    def __init__(self) -> None:
         TimeConverter.__init__(self)
 
     def DateObjectFromCOMDate(self, comDate):
@@ -277,7 +290,9 @@ class pythonDateTimeConverter(TimeConverter):
 
 
 class pythonTimeConverter(TimeConverter):  # the old, ?nix type date and time
-    def __init__(self):  # caution: this Class gets confised by timezones and DST
+    def __init__(
+        self,
+    ) -> None:  # caution: this Class gets confised by timezones and DST
         TimeConverter.__init__(self)
         self.types.add(time.struct_time)
 
@@ -313,10 +328,16 @@ threadsafety = 1  # TODO -- find out whether this module is actually BETTER than
 
 apilevel = "2.0"  # String constant stating the supported DB API level.
 
-paramstyle = "qmark"  # the default parameter style
+paramstyle: "ParamStyle" = "qmark"  # the default parameter style
 
 # ------ control for an extension which may become part of DB API 3.0 ---
-accepted_paramstyles = ("qmark", "named", "format", "pyformat", "dynamic")
+accepted_paramstyles: "tuple[ParamStyle, ...]" = (
+    "qmark",
+    "named",
+    "format",
+    "pyformat",
+    "dynamic",
+)
 
 # ------------------------------------------------------------------------------------------
 # define similar types for generic conversion routines
@@ -371,7 +392,7 @@ adoRemainingTypes = (
 
 # this class is a trick to determine whether a type is a member of a related group of types. see PEP notes
 class DBAPITypeObject:
-    def __init__(self, valuesTuple):
+    def __init__(self, valuesTuple) -> None:
         self.values = frozenset(valuesTuple)
 
     def __eq__(self, other):
@@ -493,7 +514,12 @@ def _text_to_python(text):
             if m.group(8) == "-":
                 offset = -offset
         return datetime.datetime(
-            *[int(g) for g in m.groups()[:6]],
+            int(m.group(1)),
+            int(m.group(2)),
+            int(m.group(3)),
+            int(m.group(4)),
+            int(m.group(5)),
+            int(m.group(6)),
             _microseconds(m.group(7)),
             datetime.timezone(offset),
         )
@@ -513,7 +539,22 @@ def convertTimeValue(v):
     return None
 
 
-def variantConvertDate(v):
+@overload
+def variantConvertDate(v: TimeSpan) -> "datetime.time | datetime.timedelta": ...
+@overload
+def variantConvertDate(v: DateTimeOffset) -> datetime.datetime: ...
+@overload
+def variantConvertDate(v: str) -> "datetime.time | datetime.datetime | str": ...
+# Returns object: a custom dateconverter can return any type
+@overload
+def variantConvertDate(v: object) -> object: ...
+def variantConvertDate(v: object) -> object:
+    """Convert a date or time value from the database.
+
+    Text gives a `time`, an aware `datetime`, or the same text if it is neither.
+    A .NET DateTime or a COM date goes through `dateconverter`: a `datetime` by default,
+    a `struct_time` with `pythonTimeConverter`.
+    """
     converted = convertTimeValue(v)
     if converted is not None:
         return converted
@@ -585,7 +626,7 @@ def convert_to_python(variant, func):  # convert DB value into Python value
 
 if TYPE_CHECKING:
 
-    class MultiMap(dict[int, _V]):
+    class MultiMap(dict[int, _V]):  # pyright: ignore[reportIndexIssue] # False-positive under TYPE_CHECKING
         """A dictionary of `{ado.type : value}`,
         but you can set multiple items by passing an iterable of keys.
 
@@ -593,7 +634,12 @@ if TYPE_CHECKING:
         Useful for defining conversion functions for groups of similar data types.
         """
 
+        # Mapping is invariant in its key type, so Mapping[int, _V] is not a case of the other
+        @overload
+        def __init__(self, aDict: "Mapping[int, _V]") -> None: ...
+        @overload
         def __init__(self, aDict: "Mapping[Iterable[int] | int, _V]") -> None: ...
+        def __init__(self, aDict: "Mapping[Any, _V]") -> None: ...
 
         def __setitem__(self, key_or_keys: "Iterable[int] | int", value: _V) -> None:
             """Set a single item, or a whole iterable of items."""
@@ -626,7 +672,7 @@ else:
 # this is the dictionary of default conversion functions, built by the class above.
 # this becomes a class attribute for the Connection, and that attribute is used
 # to build the list of column conversion functions for the Cursor
-variantConversions = MultiMap({
+variantConversions: "MultiMap[Callable[[Any], object]]" = MultiMap({
     adoDateTimeTypes: variantConvertDate,
     adoApproximateNumericTypes: cvtFloat,
     adoExactNumericTypes: cvtDecimal,  # use to force decimal rather than str
@@ -647,7 +693,7 @@ RS_ARRAY = 2
 
 class SQLrow:  # a single database row
     # class to emulate a sequence, so that a column may be retrieved by either number or name
-    def __init__(self, rows, index):  # "rows" is an _SQLrows object, index is which row
+    def __init__(self, rows: "SQLrows", index: SupportsIndex) -> None:
         self.rows = rows  # parent 'fetch' container object
         self.index = index  # my row number within parent
 
@@ -664,10 +710,15 @@ class SQLrow:  # a single database row
             return v
         return convert_to_python(v, self.rows.converters[key])
 
-    def __len__(self):
+    def __len__(self) -> int:
         return self.rows.numberOfColumns
 
-    def __getitem__(self, key):  # used for row[key] type of value access
+    @overload
+    def __getitem__(self, key: "int | str") -> Any: ...
+    @overload
+    def __getitem__(self, key: slice) -> "tuple[Any, ...]": ...
+    def __getitem__(self, key: "int | str | slice") -> Any:
+        """Used for row[key] type of value access"""
         if isinstance(key, int):  # normal row[1] designation
             return self._getValue(key)
         if isinstance(key, slice):
@@ -677,11 +728,13 @@ class SQLrow:  # a single database row
         try:
             # extension row[columnName] designation
             return self._getValue(self.rows.columnNames[key.lower()])
-        except (KeyError, TypeError):
-            er, _st, tr = sys.exc_info()
-            raise er(f'No such key as "{key!r}" in {self.__repr__()}').with_traceback(
-                tr
-            )
+        except (KeyError, TypeError) as er:
+            note = f'No such key as "{key!r}" in {self!r}'
+            if sys.version_info >= (3, 11):
+                er.add_note(note)
+                raise
+            else:
+                raise type(er)(note) from er
 
     def __iter__(self):
         return iter(self.__next__())
@@ -690,14 +743,14 @@ class SQLrow:  # a single database row
         for n in range(self.rows.numberOfColumns):
             yield self._getValue(n)
 
-    def __repr__(self):  # create a human readable representation
+    def __repr__(self) -> str:  # create a human readable representation
         taglist = sorted(self.rows.columnNames.items(), key=lambda x: x[1])
         s = "<SQLrow={"
         for name, i in taglist:
             s += name + ":" + repr(self._getValue(i)) + ", "
         return s[:-2] + "}>"
 
-    def __str__(self):  # create a pretty human readable representation
+    def __str__(self) -> str:  # create a pretty human readable representation
         return str(
             tuple(str(self._getValue(i)) for i in range(self.rows.numberOfColumns))
         )
@@ -713,7 +766,7 @@ class SQLrow:  # a single database row
 
 class SQLrows:
     # class to emulate a sequence for multiple rows using a container object
-    def __init__(self, ado_results, numberOfRows, cursor):
+    def __init__(self, ado_results, numberOfRows: int, cursor: "Cursor") -> None:
         self.ado_results = ado_results  # raw result of SQL get
         try:
             self.recordset_format = cursor.recordset_format
@@ -727,10 +780,17 @@ class SQLrows:
             self.columnNames = {}
         self.numberOfRows = numberOfRows
 
-    def __len__(self):
+    def __len__(self) -> int:
         return self.numberOfRows
 
-    def __getitem__(self, item):  # used for row or row,column access
+    @overload
+    def __getitem__(self, item: int) -> SQLrow: ...
+    @overload
+    def __getitem__(self, item: slice) -> "list[SQLrow]": ...
+    @overload
+    def __getitem__(self, item: "tuple[int, int | str]") -> Any: ...
+    def __getitem__(self, item: "int | slice | tuple[int, int | str]") -> object:
+        """Used for row or row,column access"""
         if not self.ado_results:
             return []
         if isinstance(item, slice):  # will return a list of row objects

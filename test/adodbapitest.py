@@ -1,3 +1,5 @@
+# Tests assume query results are not None, and fail anyway if they are.
+# pyright: reportOptionalSubscript=false, reportOptionalMemberAccess=false
 """\
 Unit tests for adodbapi
 -----------------------
@@ -37,7 +39,9 @@ import sys
 import threading
 import time
 import unittest
+from abc import abstractmethod
 from concurrent.futures import ThreadPoolExecutor
+from typing import Callable, Generic, TypeVar
 
 import adodbapitestconfig as config  # run the configuration module. # will set sys.path to find correct version of adodbapi
 import setuptestframework
@@ -62,8 +66,17 @@ class CommonDBTests(unittest.TestCase):
     def getEngine(self):
         return self.engine
 
-    def getConnection(self):
-        raise NotImplementedError  # "This method must be overriden by a subclass"
+    # This must be set by a subclass
+    db: "Callable[..., adodbapi.Connection]"
+    conn: adodbapi.Connection
+
+    @abstractmethod
+    def getConnection(self) -> "adodbapi.Connection":
+        raise NotImplementedError
+
+    @abstractmethod
+    def getAnotherConnection(self, addkeys=None) -> "adodbapi.Connection":
+        raise NotImplementedError
 
     def getCursor(self):
         return self.getConnection().cursor()
@@ -173,6 +186,8 @@ class CommonDBTests(unittest.TestCase):
             crsr.execute(f"SELECT fldData,fld2 FROM xx_{config.tmp} ORDER BY fldData")
 
             rows = crsr.fetchall()
+            if not isinstance(rows, api.SQLrows):
+                self.fail("crsr.fetchall should have retrieved SQLrows")
             row = rows[0]
             self.assertEqual(row[0], "gabbagabba")
             row = rows[1]
@@ -592,6 +607,8 @@ class CommonDBTests(unittest.TestCase):
                 [fldId],
             )
             rec = crsr.fetchone()
+            if not isinstance(rec, api.SQLrow):
+                self.fail("crsr.fetchone should have retrieved a SQLrow")
             # check that stepping through an emulated row works
             for j in range(len(inParam)):
                 self.assertEqual(rec[j], inParam[j])
@@ -609,6 +626,8 @@ class CommonDBTests(unittest.TestCase):
         # note that the fields vv        vv     vv    are out of order
         crsr.execute(f"select fldThree,fldFour,fldTwo from xx_{config.tmp}")
         recs = crsr.fetchall()
+        if not isinstance(recs, api.SQLrows):
+            self.fail("crsr.fetchall should have retrieved SQLrows")
         self.assertEqual(recs[1][0], 103)
         self.assertEqual(recs[0][1], 4)
         self.assertEqual(recs[1]["fldFour"], 104)
@@ -979,7 +998,7 @@ class CommonDBTests(unittest.TestCase):
             row = crsr.fetchone()
             self.assertEqual(row.s, xs)
             self.assertEqual(row.i, xi)
-            self.assertAlmostEqual(row.f, xf)
+            self.assertAlmostEqual(row.f, xf)  # pyright: ignore[reportCallIssue, reportArgumentType] # Let it fail if None
         self.helpRollbackTblTemp()
 
     def helpDatetimeColumnType(self):
@@ -1074,7 +1093,8 @@ class TestADOwithSQLServer(CommonDBTests):
             self.conn.close()
         except:
             pass
-        self.conn = None
+        # Pretend conn can't be None during tests, but still cleanup
+        self.conn = None  # type: ignore[assignment]
 
     def getConnection(self):
         return self.conn
@@ -1366,7 +1386,8 @@ class TestADOwithAccessDB(CommonDBTests):
             self.conn.close()
         except:
             pass
-        self.conn = None
+        # Pretend conn can't be None during tests, but still cleanup
+        self.conn = None  # type: ignore[assignment]
 
     def getConnection(self):
         return self.conn
@@ -1398,7 +1419,8 @@ class TestADOwithMySql(CommonDBTests):
             self.conn.close()
         except:
             pass
-        self.conn = None
+        # Pretend conn can't be None during tests, but still cleanup
+        self.conn = None  # type: ignore[assignment]
 
     def getConnection(self):
         return self.conn
@@ -1462,7 +1484,8 @@ class TestADOwithPostgres(CommonDBTests):
             self.conn.close()
         except:
             pass
-        self.conn = None
+        # Pretend conn can't be None during tests, but still cleanup
+        self.conn = None  # type: ignore[assignment]
 
     def getConnection(self):
         return self.conn
@@ -1505,7 +1528,13 @@ class TestADOwithPostgres(CommonDBTests):
     #         pass
 
 
-class TimeConverterInterfaceTest(unittest.TestCase):
+_TimeConverterT = TypeVar("_TimeConverterT", bound=api.TimeConverter)
+
+
+class TimeConverterInterfaceTest(unittest.TestCase, Generic[_TimeConverterT]):
+    # Must be set by subclasses
+    tc: _TimeConverterT
+
     def testIDate(self):
         self.assertTrue(self.tc.Date(1990, 2, 2))
 
@@ -1548,7 +1577,7 @@ class TimeConverterInterfaceTest(unittest.TestCase):
         self.assertEqual(str(iso[:10]), "2003-05-02")
 
 
-class TestPythonTimeConverter(TimeConverterInterfaceTest):
+class TestPythonTimeConverter(TimeConverterInterfaceTest[api.pythonTimeConverter]):
     def setUp(self):
         self.tc = api.pythonTimeConverter()
 
@@ -1597,7 +1626,9 @@ class TestPythonTimeConverter(TimeConverterInterfaceTest):
         self.assertLess(obj, t2)
 
 
-class TestPythonDateTimeConverter(TimeConverterInterfaceTest):
+class TestPythonDateTimeConverter(
+    TimeConverterInterfaceTest[api.pythonDateTimeConverter]
+):
     def setUp(self):
         self.tc = api.pythonDateTimeConverter()
 
@@ -1720,9 +1751,10 @@ class TestPythonDateTimeConverter(TimeConverterInterfaceTest):
                 datetime.timezone(datetime.timedelta(hours=5, minutes=30)),
             ),
         )
-        self.assertEqual(
-            f("2001-01-01 00:00:00 -07:00").utcoffset(), -datetime.timedelta(hours=7)
-        )
+        negative = f("2001-01-01 00:00:00 -07:00")
+        if not isinstance(negative, datetime.datetime):
+            self.fail("datetimeoffset text should have been converted to a datetime")
+        self.assertEqual(negative.utcoffset(), -datetime.timedelta(hours=7))
         self.assertEqual(
             f("2020-06-01T08:00:00Z"),
             datetime.datetime(2020, 6, 1, 8, 0, tzinfo=datetime.timezone.utc),

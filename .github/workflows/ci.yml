@@ -443,10 +443,11 @@ jobs:
         if: ${{ !cancelled() }}
 
   type-checkers:
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
+        os: [ubuntu-latest, windows-2022]
         # Only testing on oldest and newest supported CPython versions
         # Trying to run mypy for Python 3.8 is just way too messy
         python-version: ["3.9", "3.15"]
@@ -460,6 +461,11 @@ jobs:
       - run: uv pip install --group=type-checkers
 
       - run: mypy --python-version=${{ matrix.python-version }}
+
+      # uv has no Python 3.7 to download, so the 3.9 job checks for 3.7, the oldest supported CPython
+      - run: pyright --pythonversion=${{ matrix.python-version == '3.9' && '3.7' || matrix.python-version }}
+        # Show issues even if the previous steps failed. But still fail the job
+        if: ${{ !cancelled() }}
 
 
   build:
