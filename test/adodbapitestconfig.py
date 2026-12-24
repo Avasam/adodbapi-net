@@ -52,10 +52,19 @@ if "--help" in sys.argv:
 _alphabet = "PYFGCRLAOEUIDHTNSQJKXBMWVZ"  # why, yes, I (vernondcole) do happen to use a dvorak keyboard
 
 
-class _ThreadName(threading.local):
+class _ThreadName:
+    # Not a threading.local: in IronPython 3.4 every thread saw the first thread's name.
     def __init__(self):
-        # Called again in every thread that uses the instance
-        self.name = "".join([random.choice(_alphabet) for x in range(9)])
+        self._names = {}
+        self._lock = threading.Lock()
+
+    @property
+    def name(self) -> str:
+        with self._lock:
+            ident = threading.get_ident()
+            if ident not in self._names:
+                self._names[ident] = "".join([random.choice(_alphabet) for x in range(9)])
+            return self._names[ident]
 
     def __str__(self):
         return self.name
