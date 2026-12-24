@@ -99,10 +99,21 @@ for a in sys.argv:
         adodbapi.adodbapi.verbose = arg
         verbose = arg
 
+
+
+def cpu_count() -> int:
+    """The number of CPUs. IronPython 3.4 has no os.cpu_count, so ask .NET there."""
+    if hasattr(os, "cpu_count"):
+        return os.cpu_count() or 1
+    import System
+
+    return System.Environment.ProcessorCount
+
+
 threads = 1
 for a in sys.argv:
     if a == "--threads" or a.startswith("--threads="):
-        threads = max(1, int(a.partition("=")[2] or os.cpu_count() or 1))
+        threads = max(1, int(a.partition("=")[2] or cpu_count()))
 
 doAllTests = "--all" in sys.argv
 doAccessTest = not ("--nojet" in sys.argv)
