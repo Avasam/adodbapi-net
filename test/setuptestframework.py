@@ -31,14 +31,12 @@ def cleanup(testfolder, mdb_name):
 
 
 def find_ado_path():
-    adoName = os.path.normpath(os.getcwd() + "/../../adodbapi.py")
-    adoPackage = os.path.dirname(adoName)
-    return adoPackage
+    return os.path.normpath(os.getcwd() + "/..")
 
 
 # make a new package directory for the test copy of ado
 def makeadopackage(testfolder):
-    adoName = os.path.normpath(os.getcwd() + "/../adodbapi.py")
+    adoName = os.path.normpath(os.getcwd() + "/../adodbapi/adodbapi.py")
     adoPath = os.path.dirname(adoName)
     if os.path.exists(adoName):
         newpackage = os.path.join(testfolder, "adodbapi")
