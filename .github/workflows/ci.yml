@@ -252,6 +252,8 @@ jobs:
         if: matrix.cpython
         working-directory: test
         # No --iterations: the tables are only dropped once every thread is done.
+        # On free-threaded Python, test_adodbapi_dbapi20.py first connects once in the main thread,
+        # to work around pythonnet/pythonnet#2757; see the note there for when to remove it.
         run: python -m pytest test_adodbapi_dbapi20.py --parallel-threads=auto
 
   # EXPERIMENT (pythonnet branch): adodbapi on Linux and .NET 8, from CPython through
