@@ -240,7 +240,7 @@ jobs:
       # The tests above use a single thread, which can't find thread-safety issues.
       # IronPython has no GIL, so its threads really run at once.
       - name: adodbapi unit tests in parallel threads, all engines
-        working-directory: adodbapi/test
+        working-directory: test
         # Not pytest-run-parallel: it calls setUp once for all threads, which would then share its connection.
         run: ${{ matrix.py }} adodbapitest.py --all --strict --threads
 
@@ -250,7 +250,7 @@ jobs:
 
       - name: DB-API 2.0 compliance tests in parallel threads (SQL Server)
         if: matrix.cpython
-        working-directory: adodbapi/test
+        working-directory: test
         # No --iterations: the tables are only dropped once every thread is done.
         run: python -m pytest test_adodbapi_dbapi20.py --parallel-threads=auto
 
