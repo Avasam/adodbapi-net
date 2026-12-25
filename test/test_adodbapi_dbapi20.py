@@ -86,6 +86,17 @@ elif node == "yyy":  # ACCESS data base is known to fail some tests.
     connStr = rf"Provider={driver};Data Source={testmdb}"
 
 print(f"Using Connection String like={connStr}")
+
+# Work around pythonnet/pythonnet#2757: on free-threaded Python, threads that make pythonnet's
+# first conversion of a Python error at the same moment crash the process, and connecting makes
+# one (a failed overload match). pytest-run-parallel starts each test in several threads at once,
+# so connect once here, in the main thread, before any of them.
+# Remove this once pyproject.toml requires a pythonnet release with the fix (pythonnet PR #2758).
+if not getattr(sys, "_is_gil_enabled", lambda: True)():
+    try:
+        db.connect(connStr, **conn_kws).close()
+    except Exception as e:  # the tests will report the problem
+        print(f"Warm-up connection failed: {e!r}")
 print(f"Keywords={conn_kws!r}")
 
 
